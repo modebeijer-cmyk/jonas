@@ -1,0 +1,43 @@
+#cloud-config
+# Plak dit in het veld "Cloud config" bij het aanmaken van de Hetzner-server.
+# Vervang vooraf de twee plaatshouders:
+#   __TS_AUTHKEY__  = een Tailscale auth key (login.tailscale.com/admin/settings/keys)
+#   __REPO_URL__    = https://github.com/modebeijer-cmyk/jonas
+#   __ALLOWED_LOGIN__ = het Tailscale-account dat Jonas mag gebruiken
+#   __OWNER__         = de voornaam waarmee Jonas je aanspreekt
+package_update: true
+packages: [python3-venv, python3-pip, git, curl, ufw]
+
+write_files:
+  - path: /opt/jonas-bootstrap.sh
+    permissions: "0755"
+    content: |
+      #!/bin/bash
+      set -euxo pipefail
+      # Firewall: alleen SSH-loos, alles via Tailscale
+      ufw default deny incoming && ufw default allow outgoing
+      ufw allow in on tailscale0
+      ufw --force enable
+      # Tailscale
+      curl -fsSL https://tailscale.com/install.sh | sh
+      tailscale up --authkey="__TS_AUTHKEY__" --hostname=jonas --ssh
+      # Jonas
+      useradd --system --create-home --home-dir /opt/jonas-home jonas || true
+      git clone "__REPO_URL__" /opt/jonas
+      chown -R jonas:jonas /opt/jonas
+      sudo -u jonas python3 -m venv /opt/jonas/.venv
+      sudo -u jonas /opt/jonas/.venv/bin/pip install -r /opt/jonas/server/requirements.txt
+      mkdir -p /etc/jonas /var/lib/jonas
+      chown jonas:jonas /etc/jonas /var/lib/jonas
+      printf 'JONAS_ALLOWED_LOGIN=__ALLOWED_LOGIN__\nJONAS_OWNER=__OWNER__\n' > /etc/jonas/jonas.env
+      install -m 0644 /opt/jonas/deploy/jonas.service /etc/systemd/system/jonas.service
+      install -m 0755 /opt/jonas/deploy/update.sh /usr/local/bin/jonas-update
+      install -m 0644 /opt/jonas/deploy/jonas-update.service /etc/systemd/system/jonas-update.service
+      install -m 0644 /opt/jonas/deploy/jonas-update.timer /etc/systemd/system/jonas-update.timer
+      systemctl daemon-reload
+      systemctl enable --now jonas.service jonas-update.timer
+      # Alleen bereikbaar op het besloten netwerk, met HTTPS
+      tailscale serve --bg --https=443 http://127.0.0.1:8080
+
+runcmd:
+  - [bash, /opt/jonas-bootstrap.sh]

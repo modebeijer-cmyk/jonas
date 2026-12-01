@@ -1,0 +1,6 @@
+[Unit]
+Description=Jonas bijwerken
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/jonas-update

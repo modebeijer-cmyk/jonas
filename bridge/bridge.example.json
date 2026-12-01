@@ -1,0 +1,69 @@
+{
+  "server_url": "wss://JONAS-HOSTNAAM.TAILNET.ts.net/bridge",
+  "token": "PLAK-HIER-DE-BRIDGE-TOKEN-VAN-DE-INSTELLINGENPAGINA",
+  "bots": {
+    "trench": {
+      "dir": "trading-agent/trench_bot",
+      "beschrijving": "Solana trench bot, live met echt geld",
+      "pgrep": [
+        "trench_bot/bot.py",
+        "trench_bot.bot",
+        "bot.py"
+      ]
+    },
+    "crypto-invo": {
+      "dir": "trading-agent/daytrading-bot",
+      "beschrijving": "INVO-bot (crypto copy-trading), plus RSI/MACD-bot",
+      "launchd": [
+        "com.tradingagent.daybot",
+        "com.tradingagent.statusmail"
+      ]
+    },
+    "btc-dagbot": {
+      "dir": "trading-agent",
+      "beschrijving": "BTC dagbot (bot.py) en DeGiro-bot",
+      "launchd": [
+        "com.tradingagent.bot",
+        "com.tradingagent.degirobot"
+      ]
+    },
+    "degiro": {
+      "dir": "trading-agent",
+      "beschrijving": "DeGiro nieuws-bot (STOCKS), degiro_bot.py",
+      "launchd": [
+        "com.tradingagent.degirobot"
+      ],
+      "stoppable": true
+    },
+    "futures": {
+      "dir": "futures-bot",
+      "beschrijving": "Futures-bot, alleen papier"
+    },
+    "kids": {
+      "dir": "kids-bot",
+      "beschrijving": "YouTube kids-bot",
+      "launchd": [
+        "com.riverbendfriends.kidsbot"
+      ]
+    },
+    "amsterdam-jets": {
+      "dir": "amsterdam-jets",
+      "beschrijving": "Amsterdam Jets skydeals"
+    },
+    "autozoeker": {
+      "dir": "autozoeker",
+      "beschrijving": "Autozoeker voor klantverzoeken"
+    },
+    "botdesk": {
+      "dir": "botdesk",
+      "beschrijving": "BotDesk, verzamelt de status van alle bots",
+      "launchd": [
+        "com.botdesk.collect"
+      ],
+      "stoppable": false
+    }
+  },
+  "rules": {
+    "files": {}
+  }
+}

@@ -1,0 +1,125 @@
+"""Server end-to-end met een nepbridge en een neppe Claude."""
+import asyncio
+import importlib
+import json
+import pathlib
+import sys
+from types import SimpleNamespace
+
+import pytest
+from fastapi.testclient import TestClient
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "server"))
+
+
+@pytest.fixture
+def srv(tmp_path, monkeypatch):
+    monkeypatch.setenv("JONAS_DEV", "1")
+    monkeypatch.setenv("JONAS_DB", str(tmp_path / "j.db"))
+    monkeypatch.setenv("JONAS_SECRETS", str(tmp_path / "secrets.env"))
+    monkeypatch.setenv("JONAS_TOKEN_FILE", str(tmp_path / "tok"))
+    for m in ["store", "hub", "brain", "app"]:
+        sys.modules.pop(m, None)
+    import app
+    importlib.reload(app)
+    return app
+
+
+def test_tokens_and_auth(srv, monkeypatch):
+    c = TestClient(srv.app)
+    assert c.get("/api/settings").json()["bridge_token"]
+    monkeypatch.setattr(srv, "DEV", False)
+    monkeypatch.setattr(srv, "ALLOWED", "mo@example.com")
+    assert c.get("/api/health").status_code == 403
+    assert c.get("/api/health", headers={"tailscale-user-login": "mo@example.com"}).status_code == 200
+    assert c.get("/api/health", headers={"tailscale-user-login": "iemand@else.com"}).status_code == 403
+
+
+def test_bridge_needs_token(srv):
+    c = TestClient(srv.app)
+    with pytest.raises(Exception):
+        with c.websocket_connect("/bridge", headers={"authorization": "Bearer fout"}):
+            pass
+
+
+def test_secrets_are_masked(srv):
+    c = TestClient(srv.app)
+    c.post("/api/settings", json={"ANTHROPIC_API_KEY": "sk-ant-geheim1234"})
+    s = c.get("/api/settings").json()["sleutels"]
+    assert s["ANTHROPIC_API_KEY"] == "…1234" and "geheim" not in json.dumps(s)
+
+
+def test_noodstop_phrase_required(srv):
+    c = TestClient(srv.app)
+    assert c.post("/api/noodstop/opheffen", json={"bot": "x", "zin": "ja hoor"}).status_code == 400
+
+
+def test_brain_tool_loop(srv):
+    import brain
+
+    calls = []
+
+    class FakeHub:
+        async def call(self, op, **a):
+            calls.append((op, a))
+            return {"bots": "ok"}
+
+    def msg(blocks, stop):
+        return SimpleNamespace(content=blocks, stop_reason=stop, usage=SimpleNamespace(input_tokens=10, output_tokens=5))
+
+    replies = iter([
+        msg([SimpleNamespace(type="tool_use", id="t1", name="overzicht", input={})], "tool_use"),
+        msg([SimpleNamespace(type="text", text="Alles draait, Mo.")], "end_turn"),
+    ])
+
+    class FakeClient:
+        class messages:
+            @staticmethod
+            async def create(**kw):
+                return next(replies)
+
+    events = []
+
+    async def emit(e):
+        events.append(e)
+
+    hist = []
+    out = asyncio.run(brain.beurt(FakeClient, FakeHub(), hist, "status?", emit))
+    assert out == "Alles draait, Mo." and calls == [("overview", {})]
+    assert events == [{"soort": "tool", "naam": "overzicht"}]
+
+
+def test_model_cannot_reset_noodstop(srv):
+    import brain
+    assert "reset_noodstop" not in brain.ROUTES.values()
+    assert all("noodstop" not in t["name"] or t["name"] == "noodstop_alles" for t in brain.TOOLS)
+
+
+def test_tts_needs_voice_setup(srv):
+    c = TestClient(srv.app)
+    assert c.post("/api/tts", json={"text": "hallo"}).status_code == 404
+
+
+def test_tts_calls_elevenlabs(srv, monkeypatch):
+    c = TestClient(srv.app)
+    c.post("/api/settings", json={"ELEVENLABS_API_KEY": "k1234567", "ELEVENLABS_VOICE_ID": "voice1"})
+    seen = {}
+
+    class R:
+        status_code = 200
+        content = b"MP3"
+        text = ""
+
+    class FakeHTTP:
+        def __init__(self, *a, **k): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *a): pass
+        async def post(self, url, headers, json):
+            seen.update(url=url, key=headers["xi-api-key"], tekst=json["text"])
+            return R()
+
+    monkeypatch.setattr(srv.httpx, "AsyncClient", FakeHTTP)
+    r = c.post("/api/tts", json={"text": "Goedemiddag"})
+    assert r.status_code == 200 and r.content == b"MP3"
+    assert seen["url"].endswith("/voice1") and seen["tekst"] == "Goedemiddag"

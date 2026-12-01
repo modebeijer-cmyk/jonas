@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Jonas</title>
+<style>
+  :root { --bg:#0b0f14; --panel:#131a22; --line:#22303d; --text:#e6edf3; --dim:#8aa0b3; --accent:#4cc2ff; --bad:#ff5d5d; --ok:#4ad295; --warn:#ffb84c; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.45 -apple-system,system-ui,sans-serif; height:100dvh; display:flex; flex-direction:column; }
+  header { display:flex; align-items:center; gap:12px; padding:10px 14px; border-bottom:1px solid var(--line); }
+  header h1 { font-size:17px; margin:0; letter-spacing:.14em; font-weight:600; }
+  .dot { width:9px; height:9px; border-radius:50%; background:var(--dim); }
+  .dot.on { background:var(--ok); } .dot.off { background:var(--bad); }
+  header .sp { flex:1; }
+  button { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:7px 12px; font:inherit; cursor:pointer; }
+  button.red { background:#3a1414; border-color:#7a2a2a; color:#ffb3b3; font-weight:600; }
+  main { flex:1; display:grid; grid-template-columns:1fr 340px; min-height:0; }
+  @media (max-width:820px) { main { grid-template-columns:1fr; } aside { display:none; } aside.show { display:block; position:fixed; inset:52px 0 0 0; background:var(--bg); z-index:5; } }
+  #chat { display:flex; flex-direction:column; min-height:0; }
+  #log { flex:1; overflow:auto; padding:14px; display:flex; flex-direction:column; gap:10px; }
+  .m { max-width:78ch; padding:9px 12px; border-radius:12px; white-space:pre-wrap; word-wrap:break-word; }
+  .me { align-self:flex-end; background:#17324a; }
+  .jonas { align-self:flex-start; background:var(--panel); border:1px solid var(--line); }
+  .tool { align-self:flex-start; color:var(--dim); font-size:13px; }
+  form { display:flex; gap:8px; padding:10px 14px calc(10px + env(safe-area-inset-bottom)); border-top:1px solid var(--line); }
+  input[type=text], input[type=password], textarea { flex:1; background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:10px; font:inherit; min-width:0; }
+  aside { border-left:1px solid var(--line); padding:14px; overflow:auto; }
+  aside h2 { font-size:12px; text-transform:uppercase; letter-spacing:.1em; color:var(--dim); margin:16px 0 8px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:10px 12px; margin-bottom:8px; }
+  .card b { display:block; } .card small { color:var(--dim); }
+  .st-down { border-left:3px solid var(--bad); } .st-warn { border-left:3px solid var(--warn); } .st-up, .st-ok { border-left:3px solid var(--ok); }
+  details { margin-top:10px; } summary { cursor:pointer; color:var(--dim); }
+  label { display:block; margin:8px 0 4px; color:var(--dim); font-size:13px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>JONAS</h1><span id="dot" class="dot"></span><span id="bridge" style="color:var(--dim);font-size:13px">Mac: controleren…</span>
+  <span class="sp"></span>
+  <button id="toggle" class="hide-desktop" onclick="document.querySelector('aside').classList.toggle('show')">Overzicht</button>
+  <button class="red" onclick="noodstop()">NOODSTOP</button>
+</header>
+<main>
+  <section id="chat">
+    <div id="log"><div class="m jonas">Goedemiddag, Mo. Waarmee kan ik helpen?</div></div>
+    <form id="f"><button type="button" id="mic" title="Luister-modus: zeg 'Jonas, …'">🎙</button><input id="t" type="text" placeholder="Zeg of typ iets tegen Jonas…" autocomplete="off"><button>Stuur</button></form>
+  </section>
+  <aside>
+    <h2>Bots</h2><div id="bots">laden…</div>
+    <h2>Verbruik deze maand</h2><div id="use" class="card"><small>…</small></div>
+    <h2>Instellingen</h2>
+    <details><summary>Sleutels en bridge</summary>
+      <div id="sleutels"></div>
+      <label>Anthropic-sleutel</label><input id="k1" type="password" placeholder="sk-ant-…">
+      <label>ElevenLabs-sleutel</label><input id="k2" type="password">
+      <label>ElevenLabs stem-ID</label><input id="k3" type="text">
+      <p><button onclick="bewaar()">Bewaren</button></p>
+      <label>Bridge-token (zet dit in bridge.json op je Mac)</label>
+      <input id="tok" type="text" readonly onclick="this.select()">
+    </details>
+    <details><summary>Noodstop opheffen (alleen Mo)</summary>
+      <label>Bot</label><input id="nbot" type="text" placeholder="bijv. crypto-invo">
+      <label>Typ: ik hef de noodstop op voor &lt;bot&gt;</label><input id="nzin" type="text">
+      <p><button onclick="opheffen()">Opheffen</button></p>
+    </details>
+  </aside>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const log = $('#log');
+function add(cls, txt) { const d = document.createElement('div'); d.className = 'm ' + cls; d.textContent = txt; log.appendChild(d); log.scrollTop = log.scrollHeight; return d; }
+async function api(path, opt) { const r = await fetch(path, opt); if (!r.ok) throw new Error((await r.json().catch(()=>({detail:r.statusText}))).detail || r.statusText); return r.json(); }
+
+let ws, sid = localStorage.getItem('sid') || (localStorage.setItem('sid', crypto.randomUUID()), localStorage.getItem('sid'));
+function connect() {
+  ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws/chat?sid=' + sid);
+  ws.onmessage = e => { const ev = JSON.parse(e.data);
+    if (ev.soort === 'tool') add('tool', '· ' + ev.naam);
+    if (ev.soort === 'antwoord') { add('jonas', ev.tekst); speak(ev.tekst); } };
+  ws.onclose = () => setTimeout(connect, 1500);
+}
+connect();
+$('#f').onsubmit = e => { e.preventDefault(); const t = $('#t').value.trim(); if (!t || ws.readyState !== 1) return; add('me', t); ws.send(JSON.stringify({text: t})); $('#t').value = ''; };
+
+let audio = null;
+async function speak(text) {
+  try {
+    const r = await fetch('/api/tts', {method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({text})});
+    if (r.ok) { if (audio) audio.pause(); audio = new Audio(URL.createObjectURL(await r.blob())); await audio.play(); return; }
+  } catch (e) {}
+  if ('speechSynthesis' in window) { const u = new SpeechSynthesisUtterance(text); u.lang = 'nl-NL'; speechSynthesis.speak(u); }
+}
+
+// Luister-modus: werkt als "Jonas, <opdracht>". Zonder het woord Jonas gebeurt er niets.
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null, listening = false;
+function startListening() {
+  if (!SR) { add('jonas', 'Spraakherkenning wordt door deze browser niet ondersteund. Typ gerust.'); return; }
+  rec = new SR(); rec.lang = 'nl-NL'; rec.continuous = true; rec.interimResults = false;
+  rec.onresult = e => {
+    const said = e.results[e.results.length - 1][0].transcript.trim();
+    const m = said.match(/\b(jonas|jonus|jonaz|jonnas)\b[\s,.:!]*(.*)$/i);
+    if (!m) return;
+    const cmd = m[2].trim();
+    if (!cmd) { add('jonas', 'Ja, Mo?'); return; }
+    if (audio) audio.pause(); speechSynthesis && speechSynthesis.cancel();
+    add('me', cmd); ws.send(JSON.stringify({text: cmd}));
+  };
+  rec.onend = () => { if (listening) setTimeout(() => { try { rec.start(); } catch(e){} }, 300); };
+  rec.start();
+}
+$('#mic').onclick = () => {
+  listening = !listening; $('#mic').style.background = listening ? '#17324a' : '';
+  if (listening) startListening(); else if (rec) rec.stop();
+};
+
+async function refresh() {
+  try {
+    const h = await api('/api/health');
+    $('#dot').className = 'dot ' + (h.bridge_online ? 'on' : 'off');
+    $('#bridge').textContent = h.bridge_online ? 'Mac verbonden' : 'Mac niet bereikbaar';
+    const u = h.verbruik_maand; let extra = '';
+    if (h.anthropic_sleutel === false) extra = ' · nog geen Anthropic-sleutel';
+    if (h.model_bestaat === false) extra += ' · MODEL BESTAAT NIET MEER: ' + h.model;
+    $('#use').innerHTML = '<small>' + (u.tokens_in + u.tokens_uit).toLocaleString('nl') + ' tokens (' + h.model + ')' + extra + '</small>';
+    const s = await api('/api/status');
+    const bots = (s.overzicht && s.overzicht.botdesk && s.overzicht.botdesk.bots) || [];
+    $('#bots').innerHTML = bots.length ? bots.map(b => `<div class="card st-${b.status}"><b>${b.code} · ${b.waarde || ''}</b><small>${b.regel || ''}</small></div>`).join('') : '<div class="card"><small>' + (s.fout || 'geen status beschikbaar') + '</small></div>';
+  } catch (e) { $('#bridge').textContent = 'fout: ' + e.message; }
+}
+async function loadSettings() { try { const s = await api('/api/settings'); $('#tok').value = s.bridge_token;
+  $('#sleutels').innerHTML = Object.entries(s.sleutels).map(([k,v]) => `<small>${k}: ${v || 'niet ingesteld'}</small><br>`).join(''); } catch(e){} }
+async function bewaar() {
+  await api('/api/settings', {method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({ANTHROPIC_API_KEY:$('#k1').value, ELEVENLABS_API_KEY:$('#k2').value, ELEVENLABS_VOICE_ID:$('#k3').value})});
+  ['#k1','#k2','#k3'].forEach(i => $(i).value = ''); loadSettings(); refresh();
+}
+async function noodstop() { if (!confirm('Alle bots stoppen?')) return; try { const r = await api('/api/noodstop', {method:'POST'}); add('jonas', 'Noodstop uitgevoerd. ' + JSON.stringify(r.resultaat).slice(0,300)); } catch(e) { add('jonas', 'Noodstop mislukt: ' + e.message); } }
+async function opheffen() { try { const r = await api('/api/noodstop/opheffen', {method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({bot:$('#nbot').value.trim(), zin:$('#nzin').value})}); add('jonas', 'Opgeheven: ' + JSON.stringify(r.resultaat)); } catch(e) { add('jonas', e.message); } }
+refresh(); loadSettings(); setInterval(refresh, 15000);
+</script>
+</body>
+</html>

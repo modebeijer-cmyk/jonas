@@ -1,0 +1,224 @@
+"""Jonas-server. Draait achter `tailscale serve`, dus alleen bereikbaar op het besloten netwerk."""
+import hmac
+import json
+import os
+import secrets as pysecrets
+from pathlib import Path
+
+import anthropic
+import httpx
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, JSONResponse, Response
+
+import brain
+import store
+from hub import BridgeOffline, Hub
+
+SECRETS_FILE = Path(os.environ.get("JONAS_SECRETS", "/etc/jonas/secrets.env"))
+TOKEN_FILE = Path(os.environ.get("JONAS_TOKEN_FILE", "/var/lib/jonas/bridge_token"))
+ALLOWED = os.environ.get("JONAS_ALLOWED_LOGIN", "")
+DEV = os.environ.get("JONAS_DEV") == "1"
+KEYS = ["ANTHROPIC_API_KEY", "ELEVENLABS_API_KEY", "ELEVENLABS_VOICE_ID"]
+STATIC = Path(__file__).parent / "static"
+
+app = FastAPI(title="Jonas")
+hub = Hub()
+histories: dict[str, list] = {}
+
+
+# ---------- geheimen en toegang ----------
+def read_secrets() -> dict:
+    out = {}
+    if SECRETS_FILE.exists():
+        for line in SECRETS_FILE.read_text().splitlines():
+            if "=" in line:
+                k, v = line.split("=", 1)
+                out[k.strip()] = v.strip()
+    return out
+
+
+def write_secrets(new: dict) -> None:
+    cur = read_secrets()
+    cur.update({k: v for k, v in new.items() if k in KEYS and v})
+    SECRETS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    SECRETS_FILE.write_text("".join(f"{k}={v}\n" for k, v in cur.items()))
+    os.chmod(SECRETS_FILE, 0o600)
+
+
+def bridge_token() -> str:
+    if not TOKEN_FILE.exists():
+        TOKEN_FILE.parent.mkdir(parents=True, exist_ok=True)
+        TOKEN_FILE.write_text(pysecrets.token_urlsafe(32))
+        os.chmod(TOKEN_FILE, 0o600)
+    return TOKEN_FILE.read_text().strip()
+
+
+def user_ok(headers) -> bool:
+    if DEV:
+        return True
+    login = headers.get("tailscale-user-login", "")
+    return bool(ALLOWED) and hmac.compare_digest(login.lower(), ALLOWED.lower())
+
+
+def need_user(request: Request):
+    if not user_ok(request.headers):
+        raise HTTPException(403, "Geen toegang")
+
+
+def client():
+    key = read_secrets().get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_API_KEY")
+    if not key:
+        raise HTTPException(409, "Er is nog geen Anthropic-sleutel ingesteld (zie Instellingen).")
+    return anthropic.AsyncAnthropic(api_key=key)
+
+
+# ---------- pagina's en API ----------
+@app.get("/")
+async def index(request: Request):
+    need_user(request)
+    return FileResponse(STATIC / "index.html")
+
+
+@app.get("/api/health")
+async def health(request: Request):
+    need_user(request)
+    sec = read_secrets()
+    info = {"bridge_online": hub.online, "anthropic_sleutel": bool(sec.get("ANTHROPIC_API_KEY")),
+            "elevenlabs_sleutel": bool(sec.get("ELEVENLABS_API_KEY")), "model": brain.MODEL,
+            "verbruik_maand": store.month_usage()}
+    if info["anthropic_sleutel"]:
+        try:
+            await anthropic.AsyncAnthropic(api_key=sec["ANTHROPIC_API_KEY"]).models.retrieve(brain.MODEL)
+            info["model_bestaat"] = True
+        except Exception as e:  # noqa: BLE001
+            info["model_bestaat"] = False
+            info["model_fout"] = str(e)[:200]
+    return info
+
+
+@app.get("/api/status")
+async def status(request: Request):
+    need_user(request)
+    if not hub.online:
+        return JSONResponse({"bridge_online": False, "fout": "De Mac is niet bereikbaar."})
+    try:
+        return {"bridge_online": True, "overzicht": await hub.call("overview")}
+    except BridgeOffline as e:
+        return JSONResponse({"bridge_online": False, "fout": str(e)})
+
+
+@app.get("/api/log")
+async def log(request: Request):
+    need_user(request)
+    return store.recent(80)
+
+
+@app.get("/api/settings")
+async def get_settings(request: Request):
+    need_user(request)
+    sec = read_secrets()
+    masked = {k: ("…" + sec[k][-4:] if sec.get(k) else None) for k in KEYS}
+    return {"sleutels": masked, "bridge_token": bridge_token()}
+
+
+@app.post("/api/settings")
+async def set_settings(request: Request):
+    need_user(request)
+    body = await request.json()
+    write_secrets({k: str(body.get(k, "")).strip() for k in KEYS})
+    return {"ok": True}
+
+
+@app.post("/api/tts")
+async def tts(request: Request):
+    """Spreek een antwoord uit met de ElevenLabs-stem. Zonder sleutel: 404, dan valt de browser terug."""
+    need_user(request)
+    sec = read_secrets()
+    key, voice = sec.get("ELEVENLABS_API_KEY"), sec.get("ELEVENLABS_VOICE_ID")
+    if not key or not voice:
+        raise HTTPException(404, "Stem is nog niet ingesteld")
+    text = str((await request.json()).get("text", ""))[:700]
+    async with httpx.AsyncClient(timeout=30) as http:
+        r = await http.post(
+            f"https://api.elevenlabs.io/v1/text-to-speech/{voice}",
+            headers={"xi-api-key": key, "accept": "audio/mpeg"},
+            json={"text": text, "model_id": "eleven_multilingual_v2",
+                  "voice_settings": {"stability": 0.6, "similarity_boost": 0.8}},
+        )
+    if r.status_code != 200:
+        store.log("tts_fout", {"status": r.status_code, "tekst": r.text[:200]})
+        raise HTTPException(502, "De stemdienst gaf een fout")
+    return Response(r.content, media_type="audio/mpeg")
+
+
+@app.post("/api/noodstop")
+async def noodstop(request: Request):
+    """Grote rode knop: stopt alle bots, zonder het model."""
+    need_user(request)
+    store.log("noodstop", {"door": "Mo via knop"})
+    try:
+        return {"resultaat": await hub.call("kill_all")}
+    except BridgeOffline as e:
+        raise HTTPException(503, str(e))
+
+
+@app.post("/api/noodstop/opheffen")
+async def noodstop_opheffen(request: Request):
+    """Alleen Mo, met een uitdrukkelijke zin. Het model heeft hier geen toegang toe."""
+    need_user(request)
+    body = await request.json()
+    bot = str(body.get("bot", ""))
+    if str(body.get("zin", "")).strip().lower() != f"ik hef de noodstop op voor {bot}".lower():
+        raise HTTPException(400, f'Typ precies: "ik hef de noodstop op voor {bot}"')
+    store.log("noodstop_opheffen", {"bot": bot, "door": "Mo"})
+    try:
+        return {"resultaat": await hub.call("reset_noodstop", bot=bot, bevestigd="MO")}
+    except BridgeOffline as e:
+        raise HTTPException(503, str(e))
+
+
+# ---------- websockets ----------
+@app.websocket("/bridge")
+async def bridge_ws(ws: WebSocket):
+    auth = ws.headers.get("authorization", "")
+    if not hmac.compare_digest(auth, f"Bearer {bridge_token()}"):
+        await ws.close(code=4403)
+        return
+    await ws.accept()
+    store.log("bridge", "verbonden")
+    try:
+        await hub.serve(ws)
+    except WebSocketDisconnect:
+        pass
+    finally:
+        store.log("bridge", "verbroken")
+
+
+@app.websocket("/ws/chat")
+async def chat_ws(ws: WebSocket):
+    if not user_ok(ws.headers):
+        await ws.close(code=4403)
+        return
+    await ws.accept()
+    sid = ws.query_params.get("sid", "standaard")
+    history = histories.setdefault(sid, [])
+
+    async def emit(ev):
+        await ws.send_text(json.dumps(ev))
+
+    try:
+        while True:
+            msg = json.loads(await ws.receive_text())
+            text = str(msg.get("text", "")).strip()
+            if not text:
+                continue
+            try:
+                answer = await brain.beurt(client(), hub, history, text, emit)
+            except HTTPException as e:
+                answer = e.detail
+            except Exception as e:  # noqa: BLE001
+                answer = f"Er ging iets mis: {str(e)[:300]}"
+            store.log("gesprek", {"mo": text[:300], "jonas": answer[:300]})
+            await emit({"soort": "antwoord", "tekst": answer})
+    except WebSocketDisconnect:
+        pass

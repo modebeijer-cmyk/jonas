@@ -1,0 +1,22 @@
+[Unit]
+Description=Jonas
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+User=jonas
+WorkingDirectory=/opt/jonas/server
+EnvironmentFile=/etc/jonas/jonas.env
+Environment=JONAS_MODEL=claude-sonnet-5-5
+Environment=JONAS_DB=/var/lib/jonas/jonas.db
+Environment=JONAS_SECRETS=/etc/jonas/secrets.env
+Environment=JONAS_TOKEN_FILE=/var/lib/jonas/bridge_token
+ExecStart=/opt/jonas/.venv/bin/uvicorn app:app --host 127.0.0.1 --port 8080
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=full
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
