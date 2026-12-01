@@ -11,6 +11,8 @@ from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconn
 from fastapi.responses import FileResponse, JSONResponse, Response
 
 import brain
+import google
+import memory
 import store
 from hub import BridgeOffline, Hub
 
@@ -18,7 +20,7 @@ SECRETS_FILE = Path(os.environ.get("JONAS_SECRETS", "/etc/jonas/secrets.env"))
 TOKEN_FILE = Path(os.environ.get("JONAS_TOKEN_FILE", "/var/lib/jonas/bridge_token"))
 ALLOWED = os.environ.get("JONAS_ALLOWED_LOGIN", "")
 DEV = os.environ.get("JONAS_DEV") == "1"
-KEYS = ["ANTHROPIC_API_KEY", "ELEVENLABS_API_KEY", "ELEVENLABS_VOICE_ID"]
+KEYS = ["ANTHROPIC_API_KEY", "ELEVENLABS_API_KEY", "ELEVENLABS_VOICE_ID", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"]
 STATIC = Path(__file__).parent / "static"
 
 app = FastAPI(title="Jonas")
@@ -85,7 +87,8 @@ async def health(request: Request):
     sec = read_secrets()
     info = {"bridge_online": hub.online, "anthropic_sleutel": bool(sec.get("ANTHROPIC_API_KEY")),
             "elevenlabs_sleutel": bool(sec.get("ELEVENLABS_API_KEY")), "model": brain.MODEL,
-            "verbruik_maand": store.month_usage()}
+            "verbruik_maand": store.month_usage(), "google_gekoppeld": google.verbonden(),
+            "geheugen_gesprekken": memory.aantal()}
     if info["anthropic_sleutel"]:
         try:
             await anthropic.AsyncAnthropic(api_key=sec["ANTHROPIC_API_KEY"]).models.retrieve(brain.MODEL)
@@ -151,6 +154,53 @@ async def tts(request: Request):
     return Response(r.content, media_type="audio/mpeg")
 
 
+def google_creds() -> tuple:
+    sec = read_secrets()
+    return sec.get("GOOGLE_CLIENT_ID", ""), sec.get("GOOGLE_CLIENT_SECRET", "")
+
+
+def redirect_uri(request: Request) -> str:
+    return f"https://{request.headers.get('host', '')}/oauth/google/callback"
+
+
+@app.get("/oauth/google/start")
+async def google_start(request: Request):
+    need_user(request)
+    cid, _ = google_creds()
+    if not cid:
+        raise HTTPException(409, "Vul eerst het Google client-ID en -geheim in bij Instellingen.")
+    state = pysecrets.token_urlsafe(16)
+    resp = Response(status_code=302, headers={"location": google.auth_url(cid, redirect_uri(request), state)})
+    resp.set_cookie("jonas_oauth", state, max_age=600, httponly=True, secure=True, samesite="lax")
+    return resp
+
+
+@app.get("/oauth/google/callback")
+async def google_callback(request: Request, code: str = "", state: str = ""):
+    need_user(request)
+    if not code or not hmac.compare_digest(state, request.cookies.get("jonas_oauth", "x")):
+        raise HTTPException(400, "Ongeldige terugkeer van Google")
+    cid, secret = google_creds()
+    await google.exchange(cid, secret, redirect_uri(request), code)
+    store.log("google", "gekoppeld")
+    return Response(status_code=302, headers={"location": "/"})
+
+
+@app.post("/api/import")
+async def import_export(request: Request):
+    """Upload van de claude.ai-export (zip of conversations.json)."""
+    need_user(request)
+    data = await request.body()
+    if not data:
+        raise HTTPException(400, "Geen bestand ontvangen")
+    try:
+        res = memory.importeer_export(data)
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(400, f"Kon de export niet lezen: {str(e)[:200]}")
+    store.log("import", res)
+    return res
+
+
 @app.post("/api/noodstop")
 async def noodstop(request: Request):
     """Grote rode knop: stopt alle bots, zonder het model."""
@@ -213,7 +263,7 @@ async def chat_ws(ws: WebSocket):
             if not text:
                 continue
             try:
-                answer = await brain.beurt(client(), hub, history, text, emit)
+                answer = await brain.beurt(client(), hub, history, text, emit, google_creds)
             except HTTPException as e:
                 answer = e.detail
             except Exception as e:  # noqa: BLE001

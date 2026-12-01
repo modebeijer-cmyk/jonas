@@ -2,6 +2,10 @@
 import json
 import os
 
+import time
+
+import google
+import memory
 import store
 from hub import BridgeOffline
 
@@ -45,6 +49,16 @@ TOOLS = [
      "input_schema": {"type": "object", "properties": {"bot": {"type": "string"}}, "required": ["bot"]}},
     {"name": "start_bot", "description": "Start een gestopte bot via launchd.",
      "input_schema": {"type": "object", "properties": {"bot": {"type": "string"}}, "required": ["bot"]}},
+    {"name": "zoek_geheugen", "description": "Zoek in het geheugen: eerdere claude.ai-gesprekken van Mo en notities. Gebruik dit eerst bij vragen over wat eerder besproken of besloten is.",
+     "input_schema": {"type": "object", "properties": {"vraag": {"type": "string"}}, "required": ["vraag"]}},
+    {"name": "onthoud", "description": "Bewaar een notitie of besluit van Mo in het geheugen.",
+     "input_schema": {"type": "object", "properties": {"tekst": {"type": "string"}, "titel": {"type": "string"}}, "required": ["tekst"]}},
+    {"name": "gmail_zoek", "description": "Zoek in Mo's Gmail (alleen lezen). Gebruikt Gmail-zoeksyntax, bijv. 'from:x newer_than:2d'.",
+     "input_schema": {"type": "object", "properties": {"query": {"type": "string"}, "n": {"type": "integer", "default": 8}}, "required": ["query"]}},
+    {"name": "gmail_lees", "description": "Lees één mail (alleen lezen) via het id uit gmail_zoek.",
+     "input_schema": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}},
+    {"name": "agenda", "description": "Afspraken uit Mo's agenda tussen twee tijdstippen (RFC3339, bijv. 2026-12-02T00:00:00+01:00).",
+     "input_schema": {"type": "object", "properties": {"van": {"type": "string"}, "tot": {"type": "string"}}, "required": ["van", "tot"]}},
     {"name": "noodstop_alles", "description": "Stop alle bots direct. Alleen op uitdrukkelijk verzoek van Mo.",
      "input_schema": {"type": "object", "properties": {}}},
 ]
@@ -57,26 +71,46 @@ ROUTES = {
 }
 
 
+LOCAL = {"zoek_geheugen", "onthoud", "gmail_zoek", "gmail_lees", "agenda"}
+
+
+async def run_local(name: str, args: dict, creds):
+    if name == "zoek_geheugen":
+        return memory.zoek(args["vraag"]) or {"resultaat": "niets gevonden"}
+    if name == "onthoud":
+        return memory.onthoud(args["tekst"], args.get("titel", "notitie"))
+    c = creds()
+    if name == "gmail_zoek":
+        return await google.gmail_zoek(c, args["query"], int(args.get("n", 8)))
+    if name == "gmail_lees":
+        return await google.gmail_lees(c, args["id"])
+    return await google.agenda(c, args["van"], args["tot"])
+
+
 def trim(value, limit=12000) -> str:
     text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, indent=1)
     return text if len(text) <= limit else text[:limit] + "\n[ingekort]"
 
 
-async def run_tool(hub, name: str, args: dict):
-    op = ROUTES[name]
+async def run_tool(hub, name: str, args: dict, creds=lambda: ("", "")):
     try:
-        result = await hub.call(op, **args)
+        if name in LOCAL:
+            result = await run_local(name, args, creds)
+        else:
+            result = await hub.call(ROUTES[name], **args)
     except BridgeOffline as e:
         result = {"fout": str(e)}
+    except Exception as e:  # noqa: BLE001
+        result = {"fout": str(e)[:300]}
     store.log("tool", {"naam": name, "args": {k: (v[:200] if isinstance(v, str) else v) for k, v in args.items()}, "ok": "fout" not in (result if isinstance(result, dict) else {})})
     return result
 
 
-async def beurt(client, hub, history: list, user_text: str, emit) -> str:
+async def beurt(client, hub, history: list, user_text: str, emit, creds=lambda: ("", "")) -> str:
     """Eén gespreksbeurt. `history` wordt bijgewerkt, `emit` krijgt tussentijdse meldingen."""
     history.append({"role": "user", "content": user_text})
     for _ in range(MAX_STEPS):
-        resp = await client.messages.create(model=MODEL, max_tokens=2048, system=SYSTEM, tools=TOOLS, messages=history)
+        resp = await client.messages.create(model=MODEL, max_tokens=2048, system=SYSTEM + time.strftime("\n\nVandaag is het %A %d %B %Y, %H:%M (Nederlandse tijd)."), tools=TOOLS, messages=history)
         store.add_usage(MODEL, resp.usage.input_tokens, resp.usage.output_tokens)
         history.append({"role": "assistant", "content": resp.content})
         if resp.stop_reason != "tool_use":
@@ -85,7 +119,7 @@ async def beurt(client, hub, history: list, user_text: str, emit) -> str:
         for block in resp.content:
             if block.type == "tool_use":
                 await emit({"soort": "tool", "naam": block.name})
-                out = await run_tool(hub, block.name, block.input)
+                out = await run_tool(hub, block.name, block.input, creds)
                 results.append({"type": "tool_result", "tool_use_id": block.id, "content": trim(out)})
         history.append({"role": "user", "content": results})
     return "Ik ben na te veel stappen gestopt. Zeg het als ik verder moet."

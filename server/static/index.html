@@ -56,9 +56,17 @@
       <label>Anthropic-sleutel</label><input id="k1" type="password" placeholder="sk-ant-…">
       <label>ElevenLabs-sleutel</label><input id="k2" type="password">
       <label>ElevenLabs stem-ID</label><input id="k3" type="text">
+      <label>Google client-ID</label><input id="k4" type="password">
+      <label>Google client-geheim</label><input id="k5" type="password">
       <p><button onclick="bewaar()">Bewaren</button></p>
       <label>Bridge-token (zet dit in bridge.json op je Mac)</label>
       <input id="tok" type="text" readonly onclick="this.select()">
+    </details>
+    <details><summary>Tweede brein: Google en gespreksgeschiedenis</summary>
+      <p><small id="gstatus"></small></p>
+      <p><button onclick="location.href='/oauth/google/start'">Gmail en agenda koppelen</button></p>
+      <label>claude.ai-export (zip of conversations.json)</label>
+      <input id="imp" type="file" accept=".zip,.json"><p><button onclick="importeer()">Importeren</button> <small id="impstatus"></small></p>
     </details>
     <details><summary>Noodstop opheffen (alleen Mo)</summary>
       <label>Bot</label><input id="nbot" type="text" placeholder="bijv. crypto-invo">
@@ -133,12 +141,17 @@ async function refresh() {
 async function loadSettings() { try { const s = await api('/api/settings'); $('#tok').value = s.bridge_token;
   $('#sleutels').innerHTML = Object.entries(s.sleutels).map(([k,v]) => `<small>${k}: ${v || 'niet ingesteld'}</small><br>`).join(''); } catch(e){} }
 async function bewaar() {
-  await api('/api/settings', {method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({ANTHROPIC_API_KEY:$('#k1').value, ELEVENLABS_API_KEY:$('#k2').value, ELEVENLABS_VOICE_ID:$('#k3').value})});
-  ['#k1','#k2','#k3'].forEach(i => $(i).value = ''); loadSettings(); refresh();
+  await api('/api/settings', {method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({ANTHROPIC_API_KEY:$('#k1').value, ELEVENLABS_API_KEY:$('#k2').value, ELEVENLABS_VOICE_ID:$('#k3').value, GOOGLE_CLIENT_ID:$('#k4').value, GOOGLE_CLIENT_SECRET:$('#k5').value})});
+  ['#k1','#k2','#k3','#k4','#k5'].forEach(i => $(i).value = ''); loadSettings(); refresh();
 }
+async function importeer() {
+  const f = $('#imp').files[0]; if (!f) return; $('#impstatus').textContent = 'bezig…';
+  try { const r = await fetch('/api/import', {method:'POST', body: f}); const j = await r.json(); $('#impstatus').textContent = r.ok ? j.gesprekken + ' gesprekken geïmporteerd' : (j.detail || 'mislukt'); } catch(e) { $('#impstatus').textContent = e.message; }
+}
+async function gstatus() { try { const h = await api('/api/health'); $('#gstatus').textContent = (h.google_gekoppeld ? 'Google gekoppeld' : 'Google nog niet gekoppeld') + ' · ' + h.geheugen_gesprekken + ' gesprekken in het geheugen'; } catch(e){} }
 async function noodstop() { if (!confirm('Alle bots stoppen?')) return; try { const r = await api('/api/noodstop', {method:'POST'}); add('jonas', 'Noodstop uitgevoerd. ' + JSON.stringify(r.resultaat).slice(0,300)); } catch(e) { add('jonas', 'Noodstop mislukt: ' + e.message); } }
 async function opheffen() { try { const r = await api('/api/noodstop/opheffen', {method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({bot:$('#nbot').value.trim(), zin:$('#nzin').value})}); add('jonas', 'Opgeheven: ' + JSON.stringify(r.resultaat)); } catch(e) { add('jonas', e.message); } }
-refresh(); loadSettings(); setInterval(refresh, 15000);
+refresh(); loadSettings(); gstatus(); setInterval(refresh, 15000);
 </script>
 </body>
 </html>

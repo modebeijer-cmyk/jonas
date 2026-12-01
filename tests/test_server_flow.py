@@ -123,3 +123,20 @@ def test_tts_calls_elevenlabs(srv, monkeypatch):
     r = c.post("/api/tts", json={"text": "Goedemiddag"})
     assert r.status_code == 200 and r.content == b"MP3"
     assert seen["url"].endswith("/voice1") and seen["tekst"] == "Goedemiddag"
+
+
+def test_geheugen_import_en_zoeken(tmp_path, monkeypatch):
+    import json
+    import sys
+    sys.path.insert(0, str(__import__("pathlib").Path(__file__).parent.parent / "server"))
+    import memory
+    monkeypatch.setattr(memory, "DB", str(tmp_path / "g.db"))
+    export = [{"name": "Trench bot limieten", "created_at": "2026-11-29",
+               "chat_messages": [{"sender": "human", "text": "Zet de stop loss op 15 procent"},
+                                 {"sender": "assistant", "text": "Gedaan, stop loss staat nu op 15 procent"}]}]
+    assert memory.importeer_export(json.dumps(export).encode())["gesprekken"] == 1
+    hits = memory.zoek("stop loss trench")
+    assert hits and hits[0]["bron"] == "claude.ai"
+    memory.onthoud("Hetzner verifieren vanavond", "todo")
+    assert any(h["bron"] == "notitie" for h in memory.zoek("hetzner"))
+    assert memory.aantal() == 1
