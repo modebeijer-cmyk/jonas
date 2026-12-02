@@ -16,6 +16,9 @@ import subprocess
 import sys
 import time
 
+import ssl
+
+import certifi
 import websockets
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
@@ -26,6 +29,14 @@ STATE = HOME / ".jonas"
 BACKUPS = STATE / "backups"
 CONFIG_PATH = pathlib.Path(os.environ.get("JONAS_BRIDGE_CONFIG", STATE / "bridge.json"))
 MAX_READ = 60_000
+
+
+
+def _ssl_ctx(url):
+    """TLS-context met certifi-CA's (Mac-Python mist vaak een CA-bundel)."""
+    if not url.startswith("wss://"):
+        return None
+    return ssl.create_default_context(cafile=certifi.where())
 
 
 def load_config() -> dict:
@@ -273,7 +284,7 @@ async def main():
     url = cfg["server_url"]
     while True:
         try:
-            async with websockets.connect(url, additional_headers={"Authorization": f"Bearer {cfg['token']}"}, ping_interval=20) as ws:
+            async with websockets.connect(url, additional_headers={"Authorization": f"Bearer {cfg['token']}"}, ping_interval=20, ssl=_ssl_ctx(url)) as ws:
                 print("verbonden met", url, flush=True)
                 async for raw in ws:
                     reply = await asyncio.to_thread(bridge.handle, json.loads(raw))

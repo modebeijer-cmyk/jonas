@@ -11,7 +11,7 @@ STATE="$HOME/.jonas"
 mkdir -p "$STATE"
 
 python3 -m venv "$STATE/venv"
-"$STATE/venv/bin/pip" install -q websockets
+"$STATE/venv/bin/pip" install -q websockets certifi
 cp "$HERE/jonas_bridge.py" "$HERE/guard.py" "$STATE/"
 
 # Config: voorbeeld met de grenzen, plus de server en token
