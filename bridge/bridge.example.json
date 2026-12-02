@@ -42,6 +42,8 @@
     "kids": {
       "dir": "kids-bot",
       "beschrijving": "YouTube kids-bot",
+      "gestopt": true,
+      "botdesk_code": "YTKIDS",
       "launchd": [
         "com.riverbendfriends.kidsbot"
       ]

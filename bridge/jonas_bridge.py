@@ -134,7 +134,13 @@ class Bridge:
         if desk.exists():
             out["botdesk"] = json.loads(desk.read_text())
             out["botdesk_leeftijd_sec"] = int(time.time() - desk.stat().st_mtime)
-        out["bots"] = {k: v.get("beschrijving", "") for k, v in self.cfg["bots"].items()}
+        gestopt = {k: v for k, v in self.cfg["bots"].items() if v.get("gestopt")}
+        codes = {v["botdesk_code"] for v in gestopt.values() if v.get("botdesk_code")}
+        if codes and isinstance(out.get("botdesk"), dict) and isinstance(out["botdesk"].get("bots"), list):
+            out["botdesk"]["bots"] = [b for b in out["botdesk"]["bots"] if b.get("code") not in codes]
+        out["bots"] = {k: v.get("beschrijving", "") for k, v in self.cfg["bots"].items() if k not in gestopt}
+        if gestopt:
+            out["gestopt"] = sorted(gestopt)
         return out
 
     def op_read_file(self, a):
