@@ -45,7 +45,16 @@ cat > "$PLIST" <<EOF
 </dict></plist>
 EOF
 launchctl bootout "gui/$(id -u)/nl.jonas.bridge" 2>/dev/null || true
-launchctl bootstrap "gui/$(id -u)" "$PLIST"
+sleep 3
+ok=0
+for i in 1 2 3 4 5; do
+  if launchctl bootstrap "gui/$(id -u)" "$PLIST" 2>/dev/null; then ok=1; break; fi
+  sleep 2
+done
+if [ "$ok" = 0 ]; then
+  # al geladen: gewoon herstarten met de nieuwe code
+  launchctl kickstart -k "gui/$(id -u)/nl.jonas.bridge"
+fi
 echo "Jonas-bridge draait. Log: $STATE/bridge.log"
 
 # Voorkom dat de Mac slaapt zolang hij aan het stroom hangt
