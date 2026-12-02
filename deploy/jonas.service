@@ -9,7 +9,7 @@ WorkingDirectory=/opt/jonas/server
 EnvironmentFile=/etc/jonas/jonas.env
 Environment=JONAS_MODEL=claude-sonnet-5-5
 Environment=JONAS_DB=/var/lib/jonas/jonas.db
-Environment=JONAS_SECRETS=/etc/jonas/secrets.env
+Environment=JONAS_SECRETS_FILE=/var/lib/jonas/secrets.env
 Environment=JONAS_TOKEN_FILE=/var/lib/jonas/bridge_token
 ExecStart=/opt/jonas/.venv/bin/uvicorn app:app --host 127.0.0.1 --port 8080
 Restart=always

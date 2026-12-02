@@ -16,7 +16,9 @@ import memory
 import store
 from hub import BridgeOffline, Hub
 
-SECRETS_FILE = Path(os.environ.get("JONAS_SECRETS", "/etc/jonas/secrets.env"))
+# Schrijfbaar pad (de service mag /etc niet beschrijven); het oude /etc-pad wordt alleen nog gelezen.
+SECRETS_FILE = Path(os.environ.get("JONAS_SECRETS_FILE", "/var/lib/jonas/secrets.env"))
+LEGACY_SECRETS = Path(os.environ.get("JONAS_SECRETS", "/etc/jonas/secrets.env"))
 TOKEN_FILE = Path(os.environ.get("JONAS_TOKEN_FILE", "/var/lib/jonas/bridge_token"))
 ALLOWED = os.environ.get("JONAS_ALLOWED_LOGIN", "")
 DEV = os.environ.get("JONAS_DEV") == "1"
@@ -31,16 +33,22 @@ histories: dict[str, list] = {}
 # ---------- geheimen en toegang ----------
 def read_secrets() -> dict:
     out = {}
-    if SECRETS_FILE.exists():
-        for line in SECRETS_FILE.read_text().splitlines():
-            if "=" in line:
-                k, v = line.split("=", 1)
-                out[k.strip()] = v.strip()
+    for f in (LEGACY_SECRETS, SECRETS_FILE):
+        if f.exists():
+            for line in f.read_text().splitlines():
+                if "=" in line:
+                    k, v = line.split("=", 1)
+                    out[k.strip()] = v.strip()
     return out
 
 
 def write_secrets(new: dict) -> None:
-    cur = read_secrets()
+    cur = {}
+    if SECRETS_FILE.exists():
+        for line in SECRETS_FILE.read_text().splitlines():
+            if "=" in line:
+                k, v = line.split("=", 1)
+                cur[k.strip()] = v.strip()
     cur.update({k: v for k, v in new.items() if k in KEYS and v})
     SECRETS_FILE.parent.mkdir(parents=True, exist_ok=True)
     SECRETS_FILE.write_text("".join(f"{k}={v}\n" for k, v in cur.items()))

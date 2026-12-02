@@ -17,7 +17,8 @@ sys.path.insert(0, str(ROOT / "server"))
 def srv(tmp_path, monkeypatch):
     monkeypatch.setenv("JONAS_DEV", "1")
     monkeypatch.setenv("JONAS_DB", str(tmp_path / "j.db"))
-    monkeypatch.setenv("JONAS_SECRETS", str(tmp_path / "secrets.env"))
+    monkeypatch.setenv("JONAS_SECRETS_FILE", str(tmp_path / "secrets.env"))
+    monkeypatch.setenv("JONAS_SECRETS", str(tmp_path / "legacy.env"))
     monkeypatch.setenv("JONAS_TOKEN_FILE", str(tmp_path / "tok"))
     for m in ["store", "hub", "brain", "app"]:
         sys.modules.pop(m, None)
