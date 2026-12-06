@@ -1,4 +1,5 @@
 """Jonas-server. Draait achter `tailscale serve`, dus alleen bereikbaar op het besloten netwerk."""
+import time
 import hmac
 import json
 import os
@@ -177,6 +178,50 @@ async def tts(request: Request):
     return Response(r.content, media_type="audio/mpeg")
 
 
+STT_MODELLEN = ["scribe_v2", "scribe_v1"]
+stt_teller = {"dag": "", "seconden": 0.0}
+STT_MAX_SECONDEN_PER_DAG = 3 * 3600  # plafond tegen een open microfoon die de hele dag uploadt
+
+
+@app.post("/api/stt")
+async def stt(request: Request):
+    """Spraak naar tekst voor de luistermodus: de browser stuurt één afgesloten uiting (WAV, 16 kHz mono)."""
+    need_user(request)
+    sec = read_secrets()
+    key = sec.get("ELEVENLABS_API_KEY")
+    if not key:
+        raise HTTPException(404, "ElevenLabs-sleutel ontbreekt")
+    audio = await request.body()
+    if len(audio) < 2000 or len(audio) > 3_000_000:
+        raise HTTPException(400, "Audio te kort of te lang")
+    seconden = max(0.0, (len(audio) - 44) / 32000.0)
+    vandaag = time.strftime("%Y-%m-%d")
+    if stt_teller["dag"] != vandaag:
+        stt_teller.update(dag=vandaag, seconden=0.0)
+    if stt_teller["seconden"] + seconden > STT_MAX_SECONDEN_PER_DAG:
+        raise HTTPException(429, "Daglimiet voor spraakherkenning bereikt")
+    stt_teller["seconden"] += seconden
+    r = None
+    async with httpx.AsyncClient(timeout=30) as http:
+        for model in STT_MODELLEN:
+            r = await http.post(
+                "https://api.elevenlabs.io/v1/speech-to-text",
+                headers={"xi-api-key": key},
+                data={"model_id": model, "language_code": "nld", "tag_audio_events": "false"},
+                files={"file": ("uiting.wav", audio, "audio/wav")},
+            )
+            if r.status_code == 200:
+                break
+            if r.status_code in (401, 403):
+                break
+    if r.status_code != 200:
+        store.log("stt_fout", {"status": r.status_code, "tekst": r.text[:300]})
+        reden = "geen toegang (zet 'Speech to Text' aan voor de ElevenLabs-sleutel)" if r.status_code in (401, 403) else f"fout {r.status_code}"
+        raise HTTPException(502, "Spraakherkenning: " + reden)
+    tekst = str(r.json().get("text", "")).strip()
+    return {"tekst": tekst, "seconden": round(seconden, 1)}
+
+
 def google_creds() -> tuple:
     sec = read_secrets()
     return sec.get("GOOGLE_CLIENT_ID", ""), sec.get("GOOGLE_CLIENT_SECRET", "")
@@ -315,8 +360,11 @@ async def chat_ws(ws: WebSocket):
             text = str(msg.get("text", "")).strip()
             if not text:
                 continue
+            prompt = text
+            if msg.get("spraak"):
+                prompt += "\n\n(Dit wordt hardop uitgesproken: antwoord in korte, gesproken zinnen zonder opmaak.)"
             try:
-                answer = await brain.beurt(client(), hub, history, text, emit, google_creds)
+                answer = await brain.beurt(client(), hub, history, prompt, emit, google_creds)
             except HTTPException as e:
                 answer = e.detail
             except Exception as e:  # noqa: BLE001

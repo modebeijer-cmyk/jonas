@@ -1,0 +1,156 @@
+// Jonas' oor: een Siri-achtige luisterlus die niet op Safari's spraakherkenning leunt.
+//
+// Eén doorlopende microfoonstroom (getUserMedia) blijft openstaan. Op het apparaat doet een stilte-detector
+// (VAD) het werk dat bij Siri de lichte "Hey Siri"-detector doet: een terugkijkgeheugen (ring buffer) bewaart
+// het laatste halve seconde, zodat het begin van een zin niet verloren gaat; zodra je praat wordt de uiting
+// opgenomen, en na een korte stilte (endpointing) wordt hij als WAV naar de server gestuurd (/api/stt).
+// De woordcontrole ("Jonas") gebeurt op de tekst, het gesprek-venster en het afsluiten in index.html.
+(() => {
+  const CFG = {
+    PREROLL_MS: 500,        // zoveel geluid van vóór het spreken wordt meegenomen
+    MIN_SPRAAK_MS: 240,     // korter dan dit is een klik of kuch, geen uiting
+    MAX_UITING_MS: 14000,   // harde bovengrens per uiting
+    STIL_WACHT_MS: 850,     // stilte die een uiting afsluit zolang je Jonas nog moet wekken
+    STIL_GESPREK_MS: 1150,  // in een lopend gesprek mag je langer nadenken tussen zinnen
+    DREMPEL_MIN: 0.013,     // ondergrens voor "dit is spraak"
+    DREMPEL_FACTOR: 3.0,    // spraak moet zoveel keer boven de achtergrondruis uitkomen
+    BARGE_MS: 380,          // zo lang moet je boven Jonas' eigen geluid uitkomen om hem te onderbreken
+  };
+
+  const Oor = {
+    level: 0,               // 0..1, voor de bol: hoe hard praat je nu
+    stem: false,            // is er nu spraak
+    gesprek: false,         // staat het gesprek-venster open (andere stilte-tijd)
+    spreekt: false,         // praat Jonas nu (dan doet het oor aan onderbreken-detectie)
+    actief: false,
+    laatsteFrame: 0,
+    onUiting: null,         // (wav Blob, seconden) => void
+    onBarge: null,          // () => void
+    onFout: null,           // (tekst) => void
+  };
+
+  let ctx = null, stream = null, bron = null, proc = null, stil = null;
+  let ring = [], ringMs = 0;           // [{d: Float32Array, ms}]
+  let buf = null, bufMs = 0, spraakMs = 0, laatsteStem = 0, stemFrames = 0;
+  let ruis = 0, echo = 0, bargeMs = 0;
+
+  function drempel() { return Math.max(CFG.DREMPEL_MIN, ruis * CFG.DREMPEL_FACTOR); }
+
+  function frame(e) {
+    const x = e.inputBuffer.getChannelData(0), n = x.length, ms = n / ctx.sampleRate * 1000, nu = performance.now();
+    Oor.laatsteFrame = nu;
+    let s = 0; for (let i = 0; i < n; i++) s += x[i] * x[i];
+    const rms = Math.sqrt(s / n), thr = drempel(), kopie = new Float32Array(x);
+
+    // Gelijk aan de netjes-stille uitvoer houden: niets terugspelen via de luidspreker.
+    e.outputBuffer.getChannelData(0).fill(0);
+
+    if (Oor.spreekt) {                                  // Jonas praat: alleen onderbreken-detectie
+      echo = echo === 0 ? rms : echo * 0.97 + rms * 0.03;
+      const hard = rms > Math.max(0.05, echo * 2.4);
+      bargeMs = hard ? bargeMs + ms : 0;
+      Oor.level = 0; Oor.stem = false;
+      if (bargeMs >= CFG.BARGE_MS) {
+        bargeMs = 0; echo = 0;
+        Oor.spreekt = false;                           // de aanroeper stopt het afspelen
+        begin(kopie, ms);
+        Oor.onBarge && Oor.onBarge();
+      } else ringAdd(kopie, ms);
+      return;
+    }
+    echo = 0; bargeMs = 0;
+
+    if (!buf) {                                          // wachten op spraak
+      if (rms < thr * 0.9) ruis = ruis === 0 ? rms : ruis * 0.96 + rms * 0.04;   // ruisvloer leren
+      ringAdd(kopie, ms);
+      stemFrames = rms > thr ? stemFrames + 1 : 0;
+      Oor.stem = stemFrames > 0;
+      Oor.level = Oor.stem ? Math.min(1, (rms - thr * 0.6) / 0.1) : 0;
+      if (stemFrames >= 2) begin(null, 0);
+      return;
+    }
+    // Aan het opnemen
+    buf.push(kopie); bufMs += ms;
+    if (rms > thr) { laatsteStem = nu; spraakMs += ms; }
+    Oor.stem = rms > thr; Oor.level = Oor.stem ? Math.min(1, (rms - thr * 0.6) / 0.1) : 0;
+    const stilte = nu - laatsteStem, grens = Oor.gesprek ? CFG.STIL_GESPREK_MS : CFG.STIL_WACHT_MS;
+    if (stilte > grens || bufMs > CFG.MAX_UITING_MS) eind();
+  }
+
+  function ringAdd(d, ms) {
+    ring.push({d, ms}); ringMs += ms;
+    while (ringMs > CFG.PREROLL_MS && ring.length > 1) ringMs -= ring.shift().ms;
+  }
+  function begin(extra, extraMs) {
+    buf = ring.map(r => r.d); bufMs = ringMs; ring = []; ringMs = 0;
+    if (extra) { buf.push(extra); bufMs += extraMs; }
+    spraakMs = extraMs; laatsteStem = performance.now(); stemFrames = 0;
+  }
+  function eind() {
+    const delen = buf, lengte = bufMs, spraak = spraakMs; buf = null; bufMs = 0; spraakMs = 0; stemFrames = 0; Oor.stem = false; Oor.level = 0;
+    if (spraak < CFG.MIN_SPRAAK_MS) return;
+    const wav = naarWav(delen, ctx.sampleRate);
+    Oor.onUiting && Oor.onUiting(wav, lengte / 1000);
+  }
+
+  // 16 kHz mono WAV: klein genoeg om snel te uploaden en door elke spraakdienst gelezen.
+  function naarWav(delen, sr) {
+    let n = 0; delen.forEach(d => n += d.length);
+    const x = new Float32Array(n); let o = 0; delen.forEach(d => { x.set(d, o); o += d.length; });
+    const doel = 16000, ratio = sr / doel, m = Math.floor(n / ratio), pcm = new Int16Array(m);
+    for (let i = 0; i < m; i++) {
+      const a = Math.floor(i * ratio), b = Math.min(n, Math.floor((i + 1) * ratio)); let s = 0;
+      for (let j = a; j < b; j++) s += x[j];
+      const v = Math.max(-1, Math.min(1, s / Math.max(1, b - a))); pcm[i] = v < 0 ? v * 0x8000 : v * 0x7fff;
+    }
+    const h = new DataView(new ArrayBuffer(44)), w = (p, t) => [...t].forEach((c, i) => h.setUint8(p + i, c.charCodeAt(0)));
+    w(0, 'RIFF'); h.setUint32(4, 36 + m * 2, true); w(8, 'WAVEfmt '); h.setUint32(16, 16, true); h.setUint16(20, 1, true); h.setUint16(22, 1, true);
+    h.setUint32(24, doel, true); h.setUint32(28, doel * 2, true); h.setUint16(32, 2, true); h.setUint16(34, 16, true); w(36, 'data'); h.setUint32(40, m * 2, true);
+    return new Blob([h, pcm], {type: 'audio/wav'});
+  }
+
+  async function open() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('geen microfoon-toegang in deze weergave (https nodig)');
+    stream = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1}});
+    const AC = window.AudioContext || window.webkitAudioContext;
+    ctx = new AC({latencyHint: 'interactive'});
+    bron = ctx.createMediaStreamSource(stream);
+    proc = ctx.createScriptProcessor(2048, 1, 1);
+    proc.onaudioprocess = frame;
+    stil = ctx.createGain(); stil.gain.value = 0;     // de processor moet aan de uitgang hangen om te draaien
+    bron.connect(proc); proc.connect(stil); stil.connect(ctx.destination);
+    const t = stream.getAudioTracks()[0];
+    t.onended = () => { if (Oor.actief) herstart(); };
+    t.onmute = () => {}; t.onunmute = () => { if (Oor.actief) ctx.resume().catch(() => {}); };
+    ctx.onstatechange = () => { if (Oor.actief && ctx.state !== 'running') ctx.resume().catch(() => {}); };
+    await ctx.resume();
+    Oor.laatsteFrame = performance.now();
+  }
+  function sluit() {
+    try { proc && (proc.onaudioprocess = null, proc.disconnect()); } catch (e) {}
+    try { bron && bron.disconnect(); } catch (e) {}
+    try { stream && stream.getTracks().forEach(t => { t.onended = null; t.stop(); }); } catch (e) {}
+    try { ctx && ctx.close(); } catch (e) {}
+    ctx = stream = bron = proc = stil = null; buf = null; ring = []; ringMs = 0; Oor.stem = false; Oor.level = 0;
+  }
+  async function herstart() {
+    sluit();
+    try { await open(); } catch (e) { Oor.onFout && Oor.onFout('mic-fout: ' + (e.name || e.message)); }
+  }
+
+  Oor.start = async function () {
+    if (Oor.actief) return;
+    try { await open(); Oor.actief = true; } catch (e) { sluit(); throw e; }
+  };
+  Oor.stop = function () { Oor.actief = false; sluit(); };
+
+  // Waakhond: iOS pauzeert de microfoon bij een gesprek, een melding of het wegzetten van de app.
+  setInterval(() => {
+    if (!Oor.actief) return;
+    if (!ctx || (stream && stream.getAudioTracks()[0].readyState !== 'live') || performance.now() - Oor.laatsteFrame > 3500) herstart();
+    else if (ctx.state !== 'running') ctx.resume().catch(() => {});
+  }, 2000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && Oor.actief) herstart(); });
+
+  window.Oor = Oor;
+})();
