@@ -97,23 +97,35 @@ function connect() {
 connect();
 $('#f').onsubmit = e => { e.preventDefault(); const t = $('#t').value.trim(); if (!t || ws.readyState !== 1) return; add('me', t); ws.send(JSON.stringify({text: t})); $('#t').value = ''; };
 
-let audio = null, spreekt = false, gesprekTot = 0;
+// iPhone/Safari speelt geluid alleen af als het element eerder door een tik is "ontgrendeld".
+const SILENT = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=';
+let audio = new Audio(), audioOntgrendeld = false, spreekt = false, gesprekTot = 0;
+function ontgrendel() {
+  if (audioOntgrendeld) return; audioOntgrendeld = true;
+  try { audio.src = SILENT; audio.play().catch(() => { audioOntgrendeld = false; }); } catch (e) { audioOntgrendeld = false; }
+  try { if ('speechSynthesis' in window) speechSynthesis.speak(new SpeechSynthesisUtterance('')); } catch (e) {}
+}
+document.addEventListener('touchend', ontgrendel, {passive: true});
+document.addEventListener('click', ontgrendel);
 const GESPREK_MS = 25000; // na een antwoord hoef je 25 seconden niet opnieuw "Jonas" te zeggen
 function gesprekOpen() { gesprekTot = Date.now() + GESPREK_MS; }
+function klaarMetSpreken() { spreekt = false; gesprekOpen(); if (listening) setTimeout(() => { try { rec && rec.start(); } catch (e) {} }, 400); }
 async function speak(text) {
   spreekt = true;
+  try { if (rec) rec.stop(); } catch (e) {}   // op iPhone botst luisteren met afspelen
   try {
     const r = await fetch('/api/tts', {method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({text})});
     if (r.ok) {
-      if (audio) audio.pause(); audio = new Audio(URL.createObjectURL(await r.blob()));
-      await new Promise(res => { audio.onended = res; audio.onerror = res; audio.play().catch(res); });
-      spreekt = false; gesprekOpen(); return;
+      audio.src = URL.createObjectURL(await r.blob());
+      await new Promise((res, rej) => { audio.onended = res; audio.onerror = () => rej(new Error('afspelen mislukt')); audio.play().catch(rej); });
+      klaarMetSpreken(); return;
     }
-  } catch (e) {}
+    add('tool', '· stem gaf een fout (' + r.status + ')');
+  } catch (e) { add('tool', '· stem kon niet afspelen: ' + (e.message || e)); }
   if ('speechSynthesis' in window) {
     const u = new SpeechSynthesisUtterance(text); u.lang = 'nl-NL';
-    u.onend = () => { spreekt = false; gesprekOpen(); }; speechSynthesis.speak(u);
-  } else { spreekt = false; gesprekOpen(); }
+    u.onend = klaarMetSpreken; u.onerror = klaarMetSpreken; speechSynthesis.speak(u);
+  } else klaarMetSpreken();
 }
 
 // Luister-modus: werkt als "Jonas, <opdracht>". Zonder het woord Jonas gebeurt er niets.
@@ -130,12 +142,12 @@ function startListening() {
     if (m) cmd = m[2].trim();
     else if (Date.now() < gesprekTot) cmd = said;   // lopend gesprek: geen naam nodig
     else return;
-    if (/^(stop|bedankt|dankjewel|dank je wel|dat was het|laat maar)[.!]?$/i.test(cmd)) { gesprekTot = 0; if (audio) audio.pause(); add('jonas', 'Oké.'); return; }
+    if (/^(stop|bedankt|dankjewel|dank je wel|dat was het|laat maar)[.!]?$/i.test(cmd)) { gesprekTot = 0; audio.pause(); add('jonas', 'Oké.'); return; }
     if (!cmd) { add('jonas', 'Ja, Mo?'); gesprekOpen(); return; }
-    if (audio) audio.pause(); speechSynthesis && speechSynthesis.cancel();
+    audio.pause(); speechSynthesis && speechSynthesis.cancel();
     add('me', cmd); ws.send(JSON.stringify({text: cmd}));
   };
-  rec.onend = () => { if (listening) setTimeout(() => { try { rec.start(); } catch(e){} }, 300); };
+  rec.onend = () => { if (listening && !spreekt) setTimeout(() => { try { rec.start(); } catch(e){} }, 300); };
   rec.start();
 }
 $('#mic').onclick = () => {
