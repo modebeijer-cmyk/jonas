@@ -3,6 +3,7 @@ import hmac
 import json
 import os
 import secrets as pysecrets
+import subprocess
 from pathlib import Path
 
 import anthropic
@@ -89,6 +90,14 @@ async def index(request: Request):
     return FileResponse(STATIC / "index.html")
 
 
+def versie() -> str:
+    try:
+        return subprocess.run(["git", "-C", str(Path(__file__).parent), "rev-parse", "--short", "HEAD"],
+                              capture_output=True, text=True, timeout=3).stdout.strip() or "onbekend"
+    except Exception:
+        return "onbekend"
+
+
 @app.get("/api/health")
 async def health(request: Request):
     need_user(request)
@@ -96,7 +105,7 @@ async def health(request: Request):
     info = {"bridge_online": hub.online, "anthropic_sleutel": bool(sec.get("ANTHROPIC_API_KEY")),
             "elevenlabs_sleutel": bool(sec.get("ELEVENLABS_API_KEY")), "model": brain.MODEL,
             "verbruik_maand": store.month_usage(), "google_gekoppeld": google.verbonden(),
-            "geheugen_gesprekken": memory.aantal()}
+            "geheugen_gesprekken": memory.aantal(), "versie": versie()}
     if info["anthropic_sleutel"]:
         try:
             await anthropic.AsyncAnthropic(api_key=sec["ANTHROPIC_API_KEY"]).models.retrieve(brain.MODEL)
@@ -136,7 +145,11 @@ async def get_settings(request: Request):
 async def set_settings(request: Request):
     need_user(request)
     body = await request.json()
-    write_secrets({k: str(body.get(k, "")).strip() for k in KEYS})
+    try:
+        write_secrets({k: str(body.get(k, "")).strip() for k in KEYS})
+    except Exception as e:  # alleen de eigenaar bereikt dit (Tailscale), dus de fout mag zichtbaar zijn
+        store.log("opslaan_fout", {"fout": repr(e)[:300]})
+        raise HTTPException(500, f"Opslaan mislukt: {e!r}")
     return {"ok": True}
 
 
