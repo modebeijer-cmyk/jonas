@@ -10,6 +10,7 @@ import anthropic
 import httpx
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
 
 import brain
 import google
@@ -27,6 +28,7 @@ KEYS = ["ANTHROPIC_API_KEY", "ELEVENLABS_API_KEY", "ELEVENLABS_VOICE_ID", "GOOGL
 STATIC = Path(__file__).parent / "static"
 
 app = FastAPI(title="Jonas")
+app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
 hub = Hub()
 histories: dict[str, list] = {}
 
@@ -249,6 +251,36 @@ async def noodstop_opheffen(request: Request):
 
 
 # ---------- websockets ----------
+@app.post("/api/ask")
+async def ask(request: Request):
+    """Eén vraag in, één antwoord uit. Voor de Siri-Shortcut. `onderwerp` houdt een eigen gesprek per onderwerp (bijv. een bot)."""
+    need_user(request)
+    body = await request.json()
+    text = str(body.get("text", "")).strip()
+    if not text:
+        raise HTTPException(400, "Geen tekst")
+    onderwerp = str(body.get("onderwerp") or "siri")[:40]
+    history = histories.setdefault("ask:" + onderwerp, [])
+    if len(history) > 40:
+        del history[:-20]
+        while history and not (history[0]["role"] == "user" and isinstance(history[0]["content"], str)):
+            history.pop(0)
+
+    async def stil(ev):
+        return None
+
+    prompt = text if onderwerp == "siri" else f"[Onderwerp: {onderwerp}] {text}"
+    prompt += "\n\n(Dit wordt hardop uitgesproken: antwoord in korte, gesproken zinnen zonder opmaak.)"
+    try:
+        answer = await brain.beurt(client(), hub, history, prompt, stil, google_creds)
+    except HTTPException as e:
+        answer = str(e.detail)
+    except Exception as e:  # noqa: BLE001
+        answer = f"Er ging iets mis: {str(e)[:200]}"
+    store.log("gesprek", {"mo": text[:300], "jonas": answer[:300], "via": "ask:" + onderwerp})
+    return {"antwoord": answer}
+
+
 @app.websocket("/bridge")
 async def bridge_ws(ws: WebSocket):
     auth = ws.headers.get("authorization", "")

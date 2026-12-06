@@ -141,3 +141,19 @@ def test_geheugen_import_en_zoeken(tmp_path, monkeypatch):
     memory.onthoud("Hetzner verifieren vanavond", "todo")
     assert any(h["bron"] == "notitie" for h in memory.zoek("hetzner"))
     assert memory.aantal() == 1
+
+
+def test_ask_endpoint_en_pwa(srv, monkeypatch):
+    c = TestClient(srv.app)
+
+    async def nep(client, hub, history, text, emit, creds=None):
+        history.append({"role": "user", "content": text})
+        return "Het staat goed."
+
+    monkeypatch.setattr(srv.brain, "beurt", nep)
+    monkeypatch.setattr(srv, "client", lambda: object())
+    r = c.post("/api/ask", json={"text": "Hoe staat de trench bot ervoor?", "onderwerp": "trench"})
+    assert r.status_code == 200 and r.json()["antwoord"] == "Het staat goed."
+    assert c.post("/api/ask", json={"text": " "}).status_code == 400
+    assert c.get("/static/manifest.webmanifest").status_code == 200
+    assert c.get("/static/icon-180.png").status_code == 200
