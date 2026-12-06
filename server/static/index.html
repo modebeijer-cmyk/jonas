@@ -65,7 +65,7 @@
 </header>
 <main>
   <section id="chat">
-    <div id="orbwrap"><div id="orb"></div><div id="orbtxt"></div></div>
+    <div id="orbwrap"><div id="orb"></div><div id="orbtxt"></div><div id="gehoord" style="color:var(--dim);font-size:12px;min-height:16px;max-width:90%;text-align:center"></div></div>
     <div id="log"><div class="m jonas">Goedemiddag, Mo. Waarmee kan ik helpen?</div></div>
     <form id="f"><button type="button" id="mic" title="Luister-modus: zeg 'Jonas, …'">🎙</button><input id="t" type="text" placeholder="Zeg of typ iets tegen Jonas…" autocomplete="off"><button>Stuur</button></form>
   </section>
@@ -162,13 +162,16 @@ function stuur(cmd) {
   add('me', cmd); bezig = true; gesprekOpen(); ws.send(JSON.stringify({text: cmd})); toestand();
 }
 function startListening() {
-  if (!SR) { add('jonas', 'Spraakherkenning wordt door deze browser niet ondersteund. Typ gerust.'); return; }
-  rec = new SR(); rec.lang = 'nl-NL'; rec.continuous = true; rec.interimResults = false;
-  rec.onstart = () => { recGestart = true; $('#start').style.display = 'none'; };
-  rec.onerror = e => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { listening = false; recGestart = false; $('#start').style.display = 'flex'; } };
+  if (!SR) { add('jonas', 'Spraakherkenning werkt niet in dit venster. Open Jonas in Safari (niet als beginscherm-app) of typ gerust.'); $('#gehoord').textContent = 'spraakherkenning niet beschikbaar in deze weergave'; return; }
+  rec = new SR(); rec.lang = 'nl-NL'; rec.continuous = true; rec.interimResults = true;
+  rec.onstart = () => { recGestart = true; $('#gehoord').textContent = 'microfoon aan'; $('#start').style.display = 'none'; };
+  rec.onerror = e => { $('#gehoord').textContent = 'mic-fout: ' + e.error; if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { listening = false; recGestart = false; $('#start').style.display = 'flex'; } };
   rec.onresult = e => {
     if (spreekt) return; // Jonas hoort zichzelf niet
-    const said = e.results[e.results.length - 1][0].transcript.trim();
+    const laatste = e.results[e.results.length - 1];
+    const said = laatste[0].transcript.trim();
+    $('#gehoord').textContent = 'gehoord: ' + said;
+    if (!laatste.isFinal) return;
     const m = said.match(/\b(jonas|janus|jonus|jonaz|jonnas)\b[\s,.:!]*(.*)$/i);
     let cmd;
     if (m) cmd = m[2].trim();
