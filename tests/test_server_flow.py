@@ -182,3 +182,61 @@ def test_ask_endpoint_en_pwa(srv, monkeypatch):
     assert c.post("/api/ask", json={"text": " "}).status_code == 400
     assert c.get("/static/manifest.webmanifest").status_code == 200
     assert c.get("/static/icon-180.png").status_code == 200
+
+
+def _msg(blocks, stop):
+    return SimpleNamespace(content=blocks, stop_reason=stop, usage=SimpleNamespace(input_tokens=10, output_tokens=5))
+
+
+def test_webzoeken_meegegeven_en_pause_turn(srv):
+    import brain
+    brain._zoek_uit_tot = 0.0
+    seen = []
+    replies = iter([
+        _msg([SimpleNamespace(type="server_tool_use", id="s1", name="web_search", input={"query": "x"})], "pause_turn"),
+        _msg([SimpleNamespace(type="text", text="Het is 12 graden, Mo.")], "end_turn"),
+    ])
+
+    class FakeClient:
+        class messages:
+            @staticmethod
+            async def create(**kw):
+                seen.append(kw["tools"])
+                return next(replies)
+
+    events = []
+
+    async def emit(e):
+        events.append(e)
+
+    out = asyncio.run(brain.beurt(FakeClient, object(), [], "wat voor weer is het?", emit))
+    assert out == "Het is 12 graden, Mo."
+    assert all(any(t.get("name") == "web_search" for t in tools) for tools in seen) and len(seen) == 2
+    assert {"soort": "tool", "naam": "web_search"} in events
+
+
+def test_webzoeken_geweigerd_valt_terug_en_komt_op_wensenlijst(srv):
+    import brain
+    import store
+    brain._zoek_uit_tot = 0.0
+    seen = []
+
+    class FakeClient:
+        class messages:
+            @staticmethod
+            async def create(**kw):
+                seen.append(kw["tools"])
+                if any(t.get("name") == "web_search" for t in kw["tools"]):
+                    raise RuntimeError("web_search_20250305 is not enabled for this organization")
+                return _msg([SimpleNamespace(type="text", text="Dat weet ik niet, Mo.")], "end_turn")
+
+    async def emit(e):
+        pass
+
+    out = asyncio.run(brain.beurt(FakeClient, object(), [], "nieuws?", emit))
+    assert out == "Dat weet ik niet, Mo."
+    assert len(seen) == 2 and not any(t.get("name") == "web_search" for t in seen[1])
+    assert any("web doorzoeken" in w["wens"] for w in store.wensen())
+    asyncio.run(brain.beurt(FakeClient, object(), [], "nog eens?", emit))   # binnen het uur: niet opnieuw proberen
+    assert len(seen) == 3 and not any(t.get("name") == "web_search" for t in seen[2])
+    brain._zoek_uit_tot = 0.0
