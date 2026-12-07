@@ -304,11 +304,15 @@ async function vraag(cmd, getypt) {
     if (s) {
       const id = ++spraakId;        // deze beurt mag praten; een onderbreking verhoogt spraakId en maakt alles ongeldig
       let resolve;
-      beurt = {id, tUiting, eerste: 0, zinnen: [], spraak: !getypt, regel: null, resolve: t => resolve(t)};
+      const b = {id, tUiting, eerste: 0, zinnen: [], spraak: !getypt, regel: null, resolve: t => resolve(t)};
+      beurt = b;
       const wacht = new Promise(r => { resolve = r; });
       const tijd = setTimeout(() => resolve(''), 330000);
+      // Begint Jonas met werken in plaats van praten, dan hoort Mo na 2,5 seconde dat hij ermee bezig is.
+      const vulzin = setTimeout(() => { if (beurt === b && !beurt.zinnen.length && !spreekt && vast['Even kijken, Mo.']) standaardZin('Even kijken, Mo.'); }, 2500);
+      const nogBezig = setInterval(() => { if (!beurt || beurt !== b) { clearInterval(nogBezig); return; } if (!spreekt && beurt.spraak && vast['Ik ben er nog mee bezig, Mo.']) standaardZin('Ik ben er nog mee bezig, Mo.'); }, 45000);
       s.send(JSON.stringify({text: cmd, spraak: !getypt, beelden}));
-      antwoord = await wacht; clearTimeout(tijd);
+      antwoord = await wacht; clearTimeout(tijd); clearTimeout(vulzin); clearInterval(nogBezig);
       const zinnen = beurt.zinnen.slice(); beurt = null; bezig = false;
       await zinRij;                 // wachten tot de laatste zin is uitgesproken
       if (id === spraakId) { if (spreekt) klaarMetSpreken(); }
