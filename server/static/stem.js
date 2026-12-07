@@ -13,7 +13,7 @@
     STIL_WACHT_MS: 1000,     // stilte die een uiting afsluit zolang je Jonas nog moet wekken
     STIL_GESPREK_MS: 1300,  // in een lopend gesprek mag je langer nadenken tussen zinnen
     DREMPEL_MIN: 0.013,     // ondergrens voor "dit is spraak"
-    DREMPEL_FACTOR: 3.0,    // spraak moet zoveel keer boven de achtergrondruis uitkomen
+    DREMPEL_FACTOR: 2.6,    // spraak moet zoveel keer boven de achtergrondruis uitkomen
     BARGE_MS: 380,          // zo lang moet je boven Jonas' eigen geluid uitkomen om hem te onderbreken
   };
 
@@ -46,6 +46,7 @@
     e.outputBuffer.getChannelData(0).fill(0);
 
     if (Oor.spreekt) {                                  // Jonas praat: alleen onderbreken-detectie
+      if (buf) eind();                                  // een nog lopende opname van jou niet kwijtraken
       echo = echo === 0 ? rms : echo * 0.97 + rms * 0.03;
       const hard = rms > Math.max(0.05, echo * 2.4);
       bargeMs = hard ? bargeMs + ms : 0;
@@ -152,7 +153,13 @@
     Oor.stopSpel();
     const src = ctx.createBufferSource(); src.buffer = ab;
     an = ctx.createAnalyser(); an.fftSize = 512; src.connect(an); an.connect(ctx.destination);
-    return new Promise(res => { const mijn = {src, res}; spel = mijn; src.onended = () => { if (spel === mijn) spel = null; res(); }; src.start(); });
+    return new Promise(res => {
+      const mijn = {src, res}; spel = mijn;
+      const klaar = () => { clearTimeout(vangnet); if (spel === mijn) spel = null; res(); };
+      src.onended = klaar; src.start();
+      // Vangnet: komt het einde-signaal nooit (browserfout), dan niet eeuwig "praten" en doof blijven.
+      const vangnet = setTimeout(() => { if (spel === mijn) { try { src.onended = null; src.stop(); } catch (e) {} klaar(); } }, (ab.duration + 2) * 1000);
+    });
   };
   Oor.stopSpel = function () { if (!spel) return; const s = spel; spel = null; try { s.src.onended = null; s.src.stop(); } catch (e) {} s.res(); };
   Oor.uitLevel = function () {

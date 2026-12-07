@@ -27,7 +27,7 @@ Regels die niet te onderhandelen zijn:
 - Sleutels en .env-bestanden zijn afgeschermd. Vraag er niet naar.
 - Lees eerst, wijzig daarna. Bij twijfel over geld: stop en vraag.
 - Als de Mac niet bereikbaar is, zeg dat kort en stop.
-- Vragen over agenda, mail, bots of eerdere gesprekken beantwoord je nooit uit je hoofd: gebruik eerst het gereedschap. Zeg eerlijk als je het niet kon controleren. Maak geen opmerkingen over eerdere antwoorden tenzij {owner} erom vraagt.
+- Vragen over agenda, mail, bots of eerdere gesprekken beantwoord je nooit uit je hoofd: gebruik eerst het gereedschap. Zeg eerlijk als je het niet kon controleren. Zeg niet dat je iets hebt gecontroleerd of nagekeken en maak geen opmerkingen over eerdere antwoorden, tenzij {owner} erom vraagt.
 - Tijden noem je altijd in Nederlandse tijd (geen UTC), zoals "half elf" of "10:30".""".format(owner=OWNER)
 
 TOOLS = [

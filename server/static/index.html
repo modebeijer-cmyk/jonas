@@ -200,6 +200,7 @@ const RUIS = /^(hm+|uh+|eh+|ah+|oh+|mm+|ja+|nee|ok(é|ay)?)[.!?\s]*$/i;   // los
 const LABELS = {uit: 'Luisteren staat uit', wacht: 'Zeg "Jonas" om te beginnen', luistert: 'Ik luister', denkt: 'Even denken…', spreekt: ''};
 function toestand() {
   // Jonas "praat" maar er klinkt niets (afspelen geblokkeerd of afgebroken): niet blijven wachten, gewoon weer luisteren.
+  if (spreekt && Oor.speelt() && Date.now() - spreekStart > 90000) Oor.stopSpel();
   if (spreekt && !Oor.speelt() && audio.paused && Date.now() - spreekStart > 4000 && !speechSynthesis.speaking) {
     klaarMetSpreken();
   }
@@ -262,7 +263,7 @@ Oor.onUiting = async (wav, sec) => {
   if (!metNaam && !inGesprek) { $('#gehoord').textContent = 'gehoord: ' + tekst + '  (zeg eerst “Jonas”)'; return; }   // niet voor Jonas bedoeld
   Oor.ding(false);
   let cmd = tekst.replace(WAKE, ' ').replace(/^[\s,.:!?\-–]+|[\s,.:!?\-–]+$/g, '').replace(/^(h[eéè]+y?)\s*$/i, '');
-  if (!cmd) { if (!metNaam) return; add('jonas', 'Ja, Mo?'); zetAntwoord('Ja, Mo?'); gesprekOpen(); standaardZin('Ja, Mo?'); return; }
+  if (!cmd) { if (!metNaam) return; gesprekOpen(); zetAntwoord('Ik luister…'); return; }   // alleen "Jonas": tik-klank is al geweest, nu is hij een en al oor
   if ((cmd.split(/\s+/).length <= 8 && AFSLUITERS.test(cmd)) || KORT_STOP.test(cmd)) {
     gesprekTot = 0; bezig = false; wachtrij = null; Oor.stopSpel(); audio.pause(); add('jonas', 'Graag gedaan, Mo.'); zetAntwoord('Graag gedaan, Mo.'); standaardZin('Graag gedaan, Mo.', true); return;
   }
@@ -288,7 +289,7 @@ $('#mic').onclick = () => zetLuisteren(!listening);
 $('#start').onclick = () => { ontgrendel(); $('#start').style.display = 'none'; zetLuisteren(true); };
 // Standaard aan bij het openen; lukt dat niet zonder tik, dan toont de pagina "Tik één keer".
 zetLuisteren(true);
-setTimeout(() => { if (!listening) $('#start').style.display = 'flex'; }, 2500);
+setTimeout(() => { if (!Oor.actief) { $('#start').style.display = 'flex'; } }, 2500);   // microfoon nog niet echt aan (geen toestemming of tik nodig)
 document.addEventListener('visibilitychange', async () => { if (!document.hidden && listening && navigator.wakeLock && !wl) { try { wl = await navigator.wakeLock.request('screen'); } catch (e) {} } });
 
 async function refresh() {
