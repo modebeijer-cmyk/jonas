@@ -6,68 +6,73 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Jonas">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="theme-color" content="#0b0f14">
+<meta name="theme-color" content="#07090c">
 <link rel="manifest" href="/static/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/static/icon-180.png">
 <title>Jonas</title>
 <script>window.PAGINA_VERSIE = '__VERSIE__';</script>
 <style>
-  :root { --bg:#0b0f14; --panel:#131a22; --line:#22303d; --text:#e6edf3; --dim:#8aa0b3; --accent:#4cc2ff; --bad:#ff5d5d; --ok:#4ad295; --warn:#ffb84c; }
+  :root { --bg:#07090c; --panel:rgba(255,255,255,.035); --line:rgba(255,255,255,.09); --text:#e9e6de; --dim:#8b93a0; --ice:#7fd4ff; --gold:#ffc46b; --bad:#ff6b6b; --ok:#5fd6a0; --warn:#ffb84c; --serif:ui-serif,"New York","Iowan Old Style",Georgia,serif; }
   * { box-sizing:border-box; }
-  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.45 -apple-system,system-ui,sans-serif; height:100dvh; display:flex; flex-direction:column; }
-  header { display:flex; align-items:center; gap:12px; padding:10px 14px; border-bottom:1px solid var(--line); }
-  header h1 { font-size:17px; margin:0; letter-spacing:.14em; font-weight:600; }
-  .dot { width:9px; height:9px; border-radius:50%; background:var(--dim); }
-  .dot.on { background:var(--ok); } .dot.off { background:var(--bad); }
+  body { margin:0; color:var(--text); font:15px/1.5 -apple-system,system-ui,"SF Pro Text",sans-serif; height:100dvh; display:flex; flex-direction:column;
+    background:radial-gradient(ellipse 70% 55% at 50% 42%, #101a26 0%, #0a0f16 55%, #07090c 100%); -webkit-font-smoothing:antialiased; }
+  header { display:flex; align-items:center; gap:10px; padding:calc(10px + env(safe-area-inset-top)) 16px 8px; }
+  header h1 { font:600 12px/1 -apple-system,system-ui,sans-serif; margin:0; letter-spacing:.42em; color:#cfd6df; }
+  .dot { width:6px; height:6px; border-radius:50%; background:var(--dim); }
+  .dot.on { background:var(--ok); box-shadow:0 0 8px var(--ok); } .dot.off { background:var(--bad); }
   header .sp { flex:1; }
-  button { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:7px 12px; font:inherit; cursor:pointer; }
-  button.red { background:#3a1414; border-color:#7a2a2a; color:#ffb3b3; font-weight:600; }
-  main { flex:1; display:grid; grid-template-columns:1fr 340px; min-height:0; }
-  @media (max-width:820px) { main { grid-template-columns:1fr; } aside { display:none; } aside.show { display:block; position:fixed; inset:52px 0 0 0; background:var(--bg); z-index:5; } }
-  body { background:radial-gradient(ellipse at 50% 38%, #2a0f4d 0%, #120623 45%, #07030d 100%); }
-  #orbwrap { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; padding:8px 0; user-select:none; min-height:0; }
-  #bol { width:min(92vw, 540px); aspect-ratio:1/0.96; display:block; }
-  #orbtxt { color:#c9b8e8; font-size:14px; min-height:20px; letter-spacing:.04em; }
-  #antwoord { color:#f1e6ff; font-size:17px; line-height:1.4; max-width:min(90vw,520px); text-align:center; min-height:24px; max-height:9.5em; overflow:auto; padding:0 8px; }
-  #gehoord { color:#8f7fb0; font-size:12px; min-height:16px; max-width:90%; text-align:center; }
+  button { background:transparent; color:#cfd6df; border:1px solid var(--line); border-radius:999px; padding:6px 13px; font:500 12px/1.2 -apple-system,system-ui,sans-serif; letter-spacing:.06em; cursor:pointer; }
+  button:active { background:rgba(255,255,255,.08); }
+  button.aan { border-color:rgba(127,212,255,.55); color:var(--ice); }
+  button.red { border-color:rgba(255,107,107,.45); color:#ff9a9a; }
+  main { flex:1; display:grid; grid-template-columns:1fr 330px; min-height:0; }
+  @media (max-width:820px) { main { grid-template-columns:1fr; } aside { display:none; } aside.show { display:block; position:fixed; inset:48px 0 0 0; background:rgba(7,9,12,.97); z-index:5; } }
+  #chat { display:flex; flex-direction:column; min-height:0; }
+  #orbwrap { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; user-select:none; min-height:0; padding-bottom:10px; }
+  #bol { width:min(94vw, 560px); aspect-ratio:1/1; display:block; }
+  #orbtxt { color:var(--dim); font-size:11px; min-height:16px; letter-spacing:.32em; text-transform:uppercase; }
+  #antwoord { color:var(--text); font:400 21px/1.4 var(--serif); max-width:min(88vw,540px); text-align:center; min-height:30px; max-height:9em; overflow:auto; padding:0 10px; }
+  #gehoord { color:#5f6876; font-size:12px; min-height:16px; max-width:88%; text-align:center; }
+  #ver { position:fixed; bottom:calc(6px + env(safe-area-inset-bottom)); left:0; right:0; text-align:center; font-size:10px; letter-spacing:.2em; color:#394150; pointer-events:none; }
   body:not(.chat) #log, body:not(.chat) #f { display:none; }
   body.chat #orbwrap { flex:none; }
-  body.chat #bol { width:min(60vw, 300px); }
-  header .sp { flex:1; }
-  @media (max-width:560px) { #bridge { display:none; } header { gap:6px; padding:8px 10px; } header h1 { font-size:15px; } button { padding:6px 8px; font-size:13px; } }
-  #start { position:fixed; inset:0; z-index:20; background:rgba(11,15,20,.94); display:none; flex-direction:column; align-items:center; justify-content:center; gap:18px; font-size:17px; }
-  #start .o { width:130px; height:130px; border-radius:50%; background:radial-gradient(circle at 35% 30%, #ffd0f0, #d23fa0 55%, #3a1470); box-shadow:0 0 50px 12px rgba(255,70,190,.45); }
-  #chat { display:flex; flex-direction:column; min-height:0; }
-  #log { flex:1; overflow:auto; padding:14px; display:flex; flex-direction:column; gap:10px; }
-  .m { max-width:78ch; padding:9px 12px; border-radius:12px; white-space:pre-wrap; word-wrap:break-word; }
-  .me { align-self:flex-end; background:#17324a; }
-  .jonas { align-self:flex-start; background:var(--panel); border:1px solid var(--line); }
-  .tool { align-self:flex-start; color:var(--dim); font-size:13px; }
+  body.chat #bol { width:min(56vw, 280px); }
+  body.chat #antwoord { font-size:17px; min-height:0; max-height:4.2em; }
+  @media (max-width:560px) { #bridge { display:none; } header { gap:7px; padding-left:12px; padding-right:12px; } button { padding:6px 10px; } }
+  #start { position:fixed; inset:0; z-index:20; background:rgba(7,9,12,.95); display:none; flex-direction:column; align-items:center; justify-content:center; gap:26px; font:400 19px/1.4 var(--serif); text-align:center; padding:0 30px; }
+  #start .o { width:96px; height:96px; border-radius:50%; background:radial-gradient(circle at 50% 45%, rgba(255,226,168,.95), rgba(255,196,107,.35) 45%, transparent 70%); box-shadow:0 0 70px 14px rgba(255,196,107,.18); animation:adem 3.2s ease-in-out infinite; }
+  @keyframes adem { 50% { transform:scale(1.08); opacity:.8; } }
+  #log { flex:1; overflow:auto; padding:14px 16px; display:flex; flex-direction:column; gap:10px; }
+  .m { max-width:78ch; padding:9px 13px; border-radius:14px; white-space:pre-wrap; word-wrap:break-word; }
+  .me { align-self:flex-end; background:rgba(127,212,255,.1); }
+  .jonas { align-self:flex-start; background:var(--panel); border:1px solid var(--line); font-family:var(--serif); }
+  .tool { align-self:flex-start; color:var(--dim); font-size:12px; }
   form { display:flex; gap:8px; padding:10px 14px calc(10px + env(safe-area-inset-bottom)); border-top:1px solid var(--line); }
-  input[type=text], input[type=password], textarea { flex:1; background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:10px; font:inherit; min-width:0; }
-  aside { border-left:1px solid var(--line); padding:14px; overflow:auto; }
-  aside h2 { font-size:12px; text-transform:uppercase; letter-spacing:.1em; color:var(--dim); margin:16px 0 8px; }
-  .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:10px 12px; margin-bottom:8px; }
-  .card b { display:block; } .card small { color:var(--dim); }
-  .st-down { border-left:3px solid var(--bad); } .st-warn { border-left:3px solid var(--warn); } .st-up, .st-ok { border-left:3px solid var(--ok); }
+  input[type=text], input[type=password], textarea { flex:1; background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:12px; padding:10px 12px; font:inherit; min-width:0; }
+  aside { border-left:1px solid var(--line); padding:14px 16px; overflow:auto; }
+  aside h2 { font-size:10px; text-transform:uppercase; letter-spacing:.28em; color:var(--dim); margin:18px 0 8px; font-weight:600; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:10px 12px; margin-bottom:8px; }
+  .card b { display:block; font-weight:600; } .card small { color:var(--dim); }
+  .st-down { border-left:2px solid var(--bad); } .st-warn { border-left:2px solid var(--warn); } .st-up, .st-ok { border-left:2px solid var(--ok); }
   details { margin-top:10px; } summary { cursor:pointer; color:var(--dim); }
-  label { display:block; margin:8px 0 4px; color:var(--dim); font-size:13px; }
+  label { display:block; margin:8px 0 4px; color:var(--dim); font-size:12px; }
 </style>
 </head>
 <body data-st="uit">
 <div id="start"><div class="o"></div><div id="starttxt">Tik één keer om Jonas te laten luisteren</div></div>
 <header>
-  <h1>JONAS</h1><span id="dot" class="dot"></span><span id="bridge" style="color:var(--dim);font-size:13px">Mac: controleren…</span><small id="ver" style="color:#6d5f8c">v__VERSIE__</small>
+  <h1>JONAS</h1><span id="dot" class="dot"></span><span id="bridge" style="color:var(--dim);font-size:12px">Mac: controleren…</span>
   <span class="sp"></span>
-  <button id="mic" type="button" title="Luisteren aan/uit">🎙</button>
-  <button type="button" onclick="document.body.classList.toggle('chat'); try { localStorage.setItem('chat', document.body.classList.contains('chat') ? '1' : ''); } catch (e) {}">Chat</button>
-  <button id="toggle" class="hide-desktop" onclick="document.querySelector('aside').classList.toggle('show')">Overzicht</button>
-  <button class="red" onclick="noodstop()">NOODSTOP</button>
+  <button id="mic" type="button" title="Luisteren aan/uit">Mic</button>
+  <button id="chatknop" type="button">Chat</button>
+  <button id="toggle" type="button" onclick="document.querySelector('aside').classList.toggle('show')">Overzicht</button>
+  <button class="red" type="button" onclick="noodstop()">Noodstop</button>
 </header>
+<small id="ver">v__VERSIE__</small>
 <main>
   <section id="chat">
     <div id="orbwrap"><canvas id="bol"></canvas><div id="orbtxt"></div><div id="antwoord"></div><div id="gehoord"></div></div>
-    <div id="log"><div class="m jonas">Goedemiddag, Mo. Waarmee kan ik helpen?</div></div>
+    <div id="log"></div>
     <form id="f"><input id="t" type="text" placeholder="Zeg of typ iets tegen Jonas…" autocomplete="off"><button>Stuur</button></form>
   </section>
   <aside>
@@ -107,16 +112,10 @@ try { if (localStorage.getItem('chat')) document.body.classList.add('chat'); } c
 function add(cls, txt) { const d = document.createElement('div'); d.className = 'm ' + cls; d.textContent = txt; log.appendChild(d); log.scrollTop = log.scrollHeight; return d; }
 async function api(path, opt) { const r = await fetch(path, opt); if (!r.ok) throw new Error((await r.json().catch(()=>({detail:r.statusText}))).detail || r.statusText); return r.json(); }
 
-let ws, sid = localStorage.getItem('sid') || (localStorage.setItem('sid', crypto.randomUUID()), localStorage.getItem('sid'));
-function connect() {
-  ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws/chat?sid=' + sid);
-  ws.onmessage = e => { const ev = JSON.parse(e.data);
-    if (ev.soort === 'tool') add('tool', '· ' + ev.naam);
-    if (ev.soort === 'antwoord') { bezig = false; add('jonas', ev.tekst); speak(ev.tekst); if (wachtrij) { const w = wachtrij; wachtrij = null; setTimeout(() => { bezig = false; stuur(w); }, 50); } } };
-  ws.onclose = () => setTimeout(connect, 1500);
-}
-connect();
-$('#f').onsubmit = e => { e.preventDefault(); const t = $('#t').value.trim(); if (!t || ws.readyState !== 1) return; add('me', t); bezig = true; ws.send(JSON.stringify({text: t})); $('#t').value = ''; };
+$('#chatknop').onclick = () => { const aan = document.body.classList.toggle('chat'); $('#chatknop').classList.toggle('aan', aan); try { localStorage.setItem('chat', aan ? '1' : ''); } catch (e) {} };
+if (document.body.classList.contains('chat')) $('#chatknop').classList.add('aan');
+// Typen en praten gebruiken hetzelfde gesprek (/api/ask), dus Jonas onthoudt wat je zegt of typt.
+$('#f').onsubmit = e => { e.preventDefault(); const t = $('#t').value.trim(); if (!t) return; $('#t').value = ''; stuur(t, true); };
 
 // iPhone/Safari speelt geluid alleen af als een tik het element eerder heeft ontgrendeld.
 function stilteWav() {
@@ -172,7 +171,7 @@ async function afspelen(buf) {
   }
   const url = URL.createObjectURL(new Blob([buf], {type: 'audio/mpeg'}));
   env = await omhullende(buf); audio.src = url;
-  await new Promise((res, rej) => { audio.onended = res; audio.onerror = () => rej(new Error('afspelen mislukt'));
+  await new Promise((res, rej) => { audio.onended = res; audio.onpause = res; audio.onerror = () => rej(new Error('afspelen mislukt'));
     audio.play().catch(err => { if (err && err.name === 'NotAllowedError') { wachtendAudio = {url}; toonTik('Tik één keer zodat Jonas kan praten'); } else rej(err); }); });
   klaarMetSpreken();
 }
@@ -185,6 +184,7 @@ function bolFrame(t) {
   if (st === 'spreekt' && Oor.speelt()) doel = 0.05 + 0.95 * Oor.uitLevel();
   else if (st === 'spreekt' && env.length && !audio.paused) doel = 0.05 + 0.95 * (env[Math.min(env.length - 1, Math.floor(audio.currentTime * 20))] || 0);
   else if ((st === 'luistert' || st === 'wacht') && Oor.stem) doel = 0.12 + 0.88 * Oor.level;          // jouw stem, echt gemeten
+  if (window.__forceer) { document.body.dataset.st = window.__forceer.st; doel = window.__forceer.niveau; }
   niveau += (doel - niveau) * (doel > niveau ? 0.5 : 0.16);
   Bol.frame(t, st, niveau);
   requestAnimationFrame(bolFrame);
@@ -193,15 +193,16 @@ requestAnimationFrame(bolFrame);
 
 // Jonas luistert standaard mee. "Jonas" of "Janus" wekt hem, daarna praten jullie door tot je afsluit.
 let listening = false, wl = null, bezig = false, wachtrij = null, sttBezig = 0;
-const WAKE = /\b(?:h[eéè]+y?\s+)?(jonas+|yonas|jonus|janus|jonaz|jonnas|jonaas|jonaus|jannus|jonash)\b[\s,.:!?]*/ig;
+const WAKE = /\b(?:h[eéè]+y?\s+)?(jonas+|yonas|jonus|janus|jonaz|jonnas|jonaas|jonaus|jannus|jonash|jones|joonas|jonass|johnas|jonis)\b[\s,.:!?]*/ig;
 const AFSLUITERS = /\b(bedankt|dankjewel|dank je wel|dat was het|dat is alles|laat maar|het is genoeg|genoeg zo|ik heb mijn antwoord|ik heb wat ik nodig heb|tot ziens|doei|tot straks)\b/i;
 const KORT_STOP = /^(stop|klaar|ok(é|ay)? (stop|klaar)|dank(e)?|dankuwel)[.!\s]*$/i;
 const RUIS = /^(hm+|uh+|eh+|ah+|oh+|mm+|ja+|nee|ok(é|ay)?)[.!?\s]*$/i;   // losse geluidjes zijn geen opdracht
+const HALLU = /(ondertitel|amara\.org|bedankt voor het (kijken|luisteren)|tot de volgende keer|abonneer|subscribe|thanks for watching)/i;   // spraakherkenning verzint die zinnen bij ruis
 const LABELS = {uit: 'Luisteren staat uit', wacht: 'Zeg "Jonas" om te beginnen', luistert: 'Ik luister', denkt: 'Even denken…', spreekt: ''};
 function toestand() {
   // Jonas "praat" maar er klinkt niets (afspelen geblokkeerd of afgebroken): niet blijven wachten, gewoon weer luisteren.
   if (spreekt && Oor.speelt() && Date.now() - spreekStart > 90000) Oor.stopSpel();
-  if (spreekt && !Oor.speelt() && audio.paused && Date.now() - spreekStart > 4000 && !speechSynthesis.speaking) {
+  if (spreekt && !Oor.speelt() && audio.paused && Date.now() - spreekStart > 4000 && !(window.speechSynthesis && speechSynthesis.speaking)) {
     klaarMetSpreken();
   }
   if (bezig && Date.now() - gesprekStart > 100000) bezig = false;
@@ -216,24 +217,27 @@ function toonTik(tekst) { $('#starttxt').textContent = tekst; $('#start').style.
 // Gesproken vragen gaan via gewone HTTP (/api/ask): geen websocket die op een telefoon wegvalt, en altijd een zichtbaar antwoord.
 function stuur(cmd) {
   if (bezig) { wachtrij = cmd; add('me', cmd); return; }   // Jonas is nog met de vorige bezig: dit volgt zo
-  Oor.stopSpel(); audio.pause(); try { speechSynthesis && speechSynthesis.cancel(); } catch (e) {}
+  Oor.stopSpel(); audio.pause(); try { window.speechSynthesis && speechSynthesis.cancel(); } catch (e) {}
   vraag(cmd);
 }
 async function vraag(cmd) {
   add('me', cmd); bezig = true; gesprekStart = Date.now(); gesprekOpen(); zetAntwoord('…'); toestand();
-  let antwoord, filler = null;
-  const stop = new AbortController(), to = setTimeout(() => stop.abort(), 90000);
-  // Duurt het even (gereedschap gebruiken), dan zegt Jonas dat, zoals Siri "een momentje" zegt.
-  const fl = setTimeout(() => { if (bezig && !spreekt && vast['Even kijken, Mo.']) filler = standaardZin('Even kijken, Mo.'); }, 2800);
   try {
-    const r = await fetch('/api/ask', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({text: cmd}), signal: stop.signal});
-    const j = await r.json().catch(() => ({}));
-    antwoord = r.ok ? (j.antwoord || '(geen antwoord)') : 'Fout ' + r.status + (j.detail ? ': ' + j.detail : '');
-  } catch (e) { antwoord = e.name === 'AbortError' ? 'Dat duurde te lang.' : 'Ik kan de server niet bereiken.'; }
-  clearTimeout(to); clearTimeout(fl); bezig = false;
-  if (filler) { try { await filler; } catch (e) {} }
-  add('jonas', antwoord); zetAntwoord(antwoord); toestand();
-  await speak(antwoord);
+    let antwoord, filler = null;
+    const stop = new AbortController(), to = setTimeout(() => stop.abort(), 90000);
+    // Duurt het even (gereedschap gebruiken), dan zegt Jonas dat, zoals Siri "een momentje" zegt.
+    const fl = setTimeout(() => { if (bezig && !spreekt && vast['Even kijken, Mo.']) filler = standaardZin('Even kijken, Mo.'); }, 2800);
+    try {
+      const r = await fetch('/api/ask', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({text: cmd}), signal: stop.signal});
+      const j = await r.json().catch(() => ({}));
+      antwoord = r.ok ? (j.antwoord || '(geen antwoord)') : 'Fout ' + r.status + (j.detail ? ': ' + j.detail : '');
+    } catch (e) { antwoord = e.name === 'AbortError' ? 'Dat duurde te lang.' : 'Ik kan de server niet bereiken.'; }
+    clearTimeout(to); clearTimeout(fl); bezig = false;
+    if (filler) { try { await filler; } catch (e) {} }
+    add('jonas', antwoord); zetAntwoord(antwoord); toestand();
+    await speak(antwoord);
+  } catch (e) { add('tool', '· fout: ' + (e.message || e)); }
+  finally { bezig = false; spreekt = false; Oor.spreekt = false; toestand(); }
   if (wachtrij) { const w = wachtrij; wachtrij = null; vraag(w); }
 }
 const vast = {};   // korte standaardzinnen, vooraf opgehaald zodat ze direct klinken
@@ -257,6 +261,7 @@ Oor.onUiting = async (wav, sec) => {
   } catch (e) { $('#gehoord').textContent = 'spraakherkenning onbereikbaar'; return; }
   finally { sttBezig--; }
   if (!tekst) { $('#gehoord').textContent = ''; return; }
+  if (HALLU.test(tekst) && tekst.split(/\s+/).length <= 8) { $('#gehoord').textContent = ''; return; }
   $('#gehoord').textContent = 'gehoord: ' + tekst;
   const metNaam = new RegExp(WAKE.source, 'i').test(tekst);
   const inGesprek = Date.now() < gesprekTot || spreekt;
@@ -264,24 +269,30 @@ Oor.onUiting = async (wav, sec) => {
   Oor.ding(false);
   let cmd = tekst.replace(WAKE, ' ').replace(/^[\s,.:!?\-–]+|[\s,.:!?\-–]+$/g, '').replace(/^(h[eéè]+y?)\s*$/i, '');
   if (!cmd) { if (!metNaam) return; gesprekOpen(); zetAntwoord('Ik luister…'); return; }   // alleen "Jonas": tik-klank is al geweest, nu is hij een en al oor
-  if ((cmd.split(/\s+/).length <= 8 && AFSLUITERS.test(cmd)) || KORT_STOP.test(cmd)) {
-    gesprekTot = 0; bezig = false; wachtrij = null; Oor.stopSpel(); audio.pause(); add('jonas', 'Graag gedaan, Mo.'); zetAntwoord('Graag gedaan, Mo.'); standaardZin('Graag gedaan, Mo.', true); return;
+  if ((cmd.split(/\s+/).length <= 10 && AFSLUITERS.test(cmd)) || KORT_STOP.test(cmd)) {
+    // "bedankt, en hoe laat is het?" is geen afsluiting maar een nieuwe vraag: eerst het afsluiterdeel eraf.
+    const schoon = cmd.replace(new RegExp(AFSLUITERS.source, 'ig'), ' ').replace(/^(?:[\s,.:!?\-–]|en\b)+|[\s,.:!?\-–]+$/g, '').trim();
+    const telt = schoon.replace(/\b(mo|jongen|hoor|zo|dan|nou|ja|ok(é|ay)?|ook|nog)\b/ig, ' ').split(/\s+/).filter(Boolean).length;
+    if (telt < 3) {
+      gesprekTot = 0; bezig = false; wachtrij = null; Oor.stopSpel(); audio.pause(); add('jonas', 'Graag gedaan, Mo.'); zetAntwoord('Graag gedaan, Mo.'); standaardZin('Graag gedaan, Mo.', true); return;
+    }
+    cmd = schoon;
   }
   if (RUIS.test(cmd) && !metNaam) return;
   stuur(cmd);
 };
 // Je praat dwars door Jonas heen: hij zwijgt en luistert (zoals Siri bij onderbreken).
-Oor.onBarge = () => { Oor.stopSpel(); audio.pause(); try { speechSynthesis && speechSynthesis.cancel(); } catch (e) {} spreekt = false; sluitNa = false; env = []; gesprekOpen(); toestand(); };
+Oor.onBarge = () => { Oor.stopSpel(); audio.pause(); try { window.speechSynthesis && speechSynthesis.cancel(); } catch (e) {} spreekt = false; sluitNa = false; env = []; gesprekOpen(); toestand(); };
 Oor.onFout = t => { $('#gehoord').textContent = t; };
 
 async function zetLuisteren(aan) {
-  listening = aan; $('#mic').style.background = aan ? '#17324a' : '';
+  listening = aan; $('#mic').classList.toggle('aan', aan);
   if (aan) {
     try { await Oor.start(); $('#start').style.display = 'none'; $('#gehoord').textContent = 'microfoon aan';
       if (!vast['Ja, Mo?']) { haalVast('Ja, Mo?'); haalVast('Graag gedaan, Mo.'); haalVast('Even kijken, Mo.'); }
       Oor.ding(true);
       try { if (navigator.wakeLock) wl = await navigator.wakeLock.request('screen'); } catch (e) {}
-    } catch (e) { listening = false; $('#start').style.display = 'flex'; $('#gehoord').textContent = 'mic-fout: ' + (e.name || e.message); }
+    } catch (e) { listening = false; $('#start').style.display = 'flex'; $('#gehoord').textContent = (e.name === 'NotAllowedError' || e.name === 'SecurityError') ? 'Geen toegang tot de microfoon. Zet hem aan in Instellingen > Safari > Microfoon.' : 'mic-fout: ' + (e.name || e.message); }
   } else { Oor.stop(); if (wl) { wl.release(); wl = null; } }
   toestand();
 }
@@ -295,7 +306,7 @@ document.addEventListener('visibilitychange', async () => { if (!document.hidden
 async function refresh() {
   try {
     const h = await api('/api/health');
-    if (h.versie && window.PAGINA_VERSIE && h.versie !== window.PAGINA_VERSIE && !bezig && !spreekt) { location.reload(); return; }
+    if (h.versie && window.PAGINA_VERSIE && h.versie !== window.PAGINA_VERSIE && !bezig && !spreekt && !sttBezig && !Oor.stem && Date.now() > gesprekTot) { location.reload(); return; }
     $('#dot').className = 'dot ' + (h.bridge_online ? 'on' : 'off');
     $('#bridge').textContent = h.bridge_online ? 'Mac verbonden' : 'Mac niet bereikbaar';
     const u = h.verbruik_maand; let extra = '';
