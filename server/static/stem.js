@@ -14,7 +14,7 @@
     STIL_GESPREK_MS: 1300,  // in een lopend gesprek mag je langer nadenken tussen zinnen
     DREMPEL_MIN: 0.013,     // ondergrens voor "dit is spraak"
     DREMPEL_FACTOR: 2.6,    // spraak moet zoveel keer boven de achtergrondruis uitkomen
-    BARGE_MS: 380,          // zo lang moet je boven Jonas' eigen geluid uitkomen om hem te onderbreken
+    BARGE_MS: 300,          // zo lang moet je boven Jonas' eigen geluid uitkomen om hem te onderbreken
   };
 
   const Oor = {
@@ -48,8 +48,8 @@
     if (Oor.spreekt) {                                  // Jonas praat: alleen onderbreken-detectie
       if (buf) eind();                                  // een nog lopende opname van jou niet kwijtraken
       echo = echo === 0 ? rms : echo * 0.97 + rms * 0.03;
-      const hard = rms > Math.max(0.05, echo * 2.4);
-      bargeMs = hard ? bargeMs + ms : 0;
+      const hard = rms > Math.max(0.03, echo * 2.2);
+      bargeMs = hard ? bargeMs + ms : Math.max(0, bargeMs - ms * 0.5);   // korte pauzes tussen lettergrepen breken het niet af
       Oor.level = 0; Oor.stem = false;
       if (bargeMs >= CFG.BARGE_MS) {
         bargeMs = 0; echo = 0;
@@ -147,9 +147,10 @@
   let spel = null, an = null;
   Oor.kanSpelen = () => !!ctx && ctx.state === 'running';
   Oor.speelt = () => !!spel;
-  Oor.speel = async function (arrayBuf) {
+  Oor.speel = async function (arrayBuf, geldig) {
     if (!Oor.kanSpelen()) throw new Error('geen audio-context');
     const ab = await new Promise((res, rej) => { const p = ctx.decodeAudioData(arrayBuf.slice(0), res, rej); if (p && p.catch) p.catch(rej); });
+    if (geldig && !geldig()) return;                    // intussen onderbroken: niet alsnog gaan praten
     Oor.stopSpel();
     const src = ctx.createBufferSource(); src.buffer = ab;
     an = ctx.createAnalyser(); an.fftSize = 512; src.connect(an); an.connect(ctx.destination);

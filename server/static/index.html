@@ -137,7 +137,7 @@ function ontgrendel() {
 ['touchend', 'click', 'pointerup'].forEach(ev => document.addEventListener(ev, ontgrendel, {passive: true}));
 const GESPREK_MS = 25000; // na een antwoord hoef je 25 seconden niet opnieuw "Jonas" te zeggen
 function gesprekOpen() { gesprekTot = Date.now() + GESPREK_MS; }
-let sluitNa = false, env = [];
+let sluitNa = false, env = [], spraakId = 0;   // spraakId: elke onderbreking maakt lopende (nog ladende) spraak ongeldig
 let spreekStart = 0;
 function klaarMetSpreken() { spreekt = false; Oor.spreekt = false; env = []; if (sluitNa) { sluitNa = false; gesprekTot = 0; } else gesprekOpen(); }
 
@@ -154,9 +154,10 @@ async function omhullende(buf) {
 async function speak(text, sluit) {
   if (text.length > 600) { const k = text.slice(0, 600), i = Math.max(k.lastIndexOf('. '), k.lastIndexOf('! '), k.lastIndexOf('? ')); text = i > 200 ? k.slice(0, i + 1) : k; }
   spreekt = true; Oor.spreekt = true; spreekStart = Date.now(); sluitNa = !!sluit; env = [];
+  const id = ++spraakId;
   try {
     const r = await fetch('/api/tts', {method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({text})});
-    if (r.ok) { const buf = await r.arrayBuffer(); await afspelen(buf); return; }
+    if (r.ok) { const buf = await r.arrayBuffer(); if (id !== spraakId) return; await afspelen(buf, id); return; }
     $('#gehoord').textContent = 'stem gaf een fout (' + r.status + ')'; add('tool', '· stem gaf een fout (' + r.status + ')');
   } catch (e) { $('#gehoord').textContent = 'stem kon niet afspelen: ' + (e.message || e); add('tool', '· stem kon niet afspelen: ' + (e.message || e)); }
   if ('speechSynthesis' in window) {
@@ -165,12 +166,13 @@ async function speak(text, sluit) {
   } else klaarMetSpreken();
 }
 // Eerst via de AudioContext van de microfoon (zelfde audiosessie). Lukt dat niet, dan het ontgrendelde audio-element.
-async function afspelen(buf) {
+async function afspelen(buf, id) {
+  const geldig = () => id === undefined || id === spraakId;
   if (Oor.kanSpelen()) {
-    try { await Oor.speel(buf); klaarMetSpreken(); return; } catch (e) { $('#gehoord').textContent = 'afspelen mislukt: ' + (e.message || e); add('tool', '· afspelen via microfoon-sessie mislukt: ' + (e.message || e)); }
+    try { await Oor.speel(buf, geldig); if (geldig()) klaarMetSpreken(); return; } catch (e) { $('#gehoord').textContent = 'afspelen mislukt: ' + (e.message || e); add('tool', '· afspelen via microfoon-sessie mislukt: ' + (e.message || e)); }
   }
   const url = URL.createObjectURL(new Blob([buf], {type: 'audio/mpeg'}));
-  env = await omhullende(buf); audio.src = url;
+  env = await omhullende(buf); if (!geldig()) return; audio.src = url;
   await new Promise((res, rej) => { audio.onended = res; audio.onpause = res; audio.onerror = () => rej(new Error('afspelen mislukt'));
     audio.play().catch(err => { if (err && err.name === 'NotAllowedError') { wachtendAudio = {url}; toonTik('Tik één keer zodat Jonas kan praten'); } else rej(err); }); });
   klaarMetSpreken();
@@ -195,7 +197,8 @@ requestAnimationFrame(bolFrame);
 let listening = false, wl = null, bezig = false, wachtrij = null, sttBezig = 0;
 const WAKE = /\b(?:h[eéè]+y?\s+)?(jonas+|yonas|jonus|janus|jonaz|jonnas|jonaas|jonaus|jannus|jonash|jones|joonas|jonass|johnas|jonis)\b[\s,.:!?]*/ig;
 const AFSLUITERS = /\b(bedankt|dankjewel|dank je wel|dat was het|dat is alles|laat maar|het is genoeg|genoeg zo|ik heb mijn antwoord|ik heb wat ik nodig heb|tot ziens|doei|tot straks)\b/i;
-const KORT_STOP = /^(stop|klaar|ok(é|ay)? (stop|klaar)|dank(e)?|dankuwel)[.!\s]*$/i;
+const KORT_STOP = /^(klaar|ok(é|ay)? klaar|dank(e)?|dankuwel)[.!\s]*$/i;
+const STILTE = /^(stop( even)?|even stoppen|wacht( even| effe)?|stil|ho|hou op|genoeg|sorry|nee stop|ok(é|ay)? stop)[.!?\s]*(mo)?[.!?\s]*$/i;   // alleen zwijgen en luisteren, geen antwoord
 const RUIS = /^(hm+|uh+|eh+|ah+|oh+|mm+|ja+|nee|ok(é|ay)?)[.!?\s]*$/i;   // losse geluidjes zijn geen opdracht
 const HALLU = /(ondertitel|amara\.org|bedankt voor het (kijken|luisteren)|tot de volgende keer|abonneer|subscribe|thanks for watching)/i;   // spraakherkenning verzint die zinnen bij ruis
 const LABELS = {uit: 'Luisteren staat uit', wacht: 'Zeg "Jonas" om te beginnen', luistert: 'Ik luister', denkt: 'Even denken…', spreekt: ''};
@@ -205,6 +208,7 @@ function toestand() {
   if (spreekt && !Oor.speelt() && audio.paused && Date.now() - spreekStart > 4000 && !(window.speechSynthesis && speechSynthesis.speaking)) {
     klaarMetSpreken();
   }
+  if (!spreekt && (Oor.speelt() || !audio.paused)) { Oor.stopSpel(); audio.pause(); }   // vangnet: hij mag niet praten maar klinkt nog
   if (bezig && Date.now() - gesprekStart > 100000) bezig = false;
   const st = !listening ? 'uit' : spreekt ? 'spreekt' : (bezig || sttBezig) ? 'denkt' : Date.now() < gesprekTot ? 'luistert' : 'wacht';
   if (document.body.dataset.st !== st) { document.body.dataset.st = st; $('#orbtxt').textContent = LABELS[st]; }
@@ -217,7 +221,7 @@ function toonTik(tekst) { $('#starttxt').textContent = tekst; $('#start').style.
 // Gesproken vragen gaan via gewone HTTP (/api/ask): geen websocket die op een telefoon wegvalt, en altijd een zichtbaar antwoord.
 function stuur(cmd) {
   if (bezig) { wachtrij = cmd; add('me', cmd); return; }   // Jonas is nog met de vorige bezig: dit volgt zo
-  Oor.stopSpel(); audio.pause(); try { window.speechSynthesis && speechSynthesis.cancel(); } catch (e) {}
+  stopPraten();
   vraag(cmd);
 }
 async function vraag(cmd) {
@@ -245,7 +249,8 @@ async function standaardZin(tekst, sluit) {
   const buf = vast[tekst];
   if (!buf) return speak(tekst, sluit);
   spreekt = true; Oor.spreekt = true; spreekStart = Date.now(); sluitNa = !!sluit; env = [];
-  try { await afspelen(buf); } catch (e) { klaarMetSpreken(); }
+  const id = ++spraakId;
+  try { await afspelen(buf, id); } catch (e) { if (id === spraakId) klaarMetSpreken(); }
 }
 async function haalVast(tekst) { try { const r = await fetch('/api/tts', {method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({text: tekst})}); if (r.ok) { const buf = await r.arrayBuffer(); vast[tekst] = buf; } } catch (e) {} }
 
@@ -269,20 +274,25 @@ Oor.onUiting = async (wav, sec) => {
   Oor.ding(false);
   let cmd = tekst.replace(WAKE, ' ').replace(/^[\s,.:!?\-–]+|[\s,.:!?\-–]+$/g, '').replace(/^(h[eéè]+y?)\s*$/i, '');
   if (!cmd) { if (!metNaam) return; gesprekOpen(); zetAntwoord('Ik luister…'); return; }   // alleen "Jonas": tik-klank is al geweest, nu is hij een en al oor
+  if (STILTE.test(cmd)) { stopPraten(); bezig = false; wachtrij = null; gesprekOpen(); zetAntwoord(''); toestand(); return; }
   if ((cmd.split(/\s+/).length <= 10 && AFSLUITERS.test(cmd)) || KORT_STOP.test(cmd)) {
     // "bedankt, en hoe laat is het?" is geen afsluiting maar een nieuwe vraag: eerst het afsluiterdeel eraf.
     const schoon = cmd.replace(new RegExp(AFSLUITERS.source, 'ig'), ' ').replace(/^(?:[\s,.:!?\-–]|en\b)+|[\s,.:!?\-–]+$/g, '').trim();
     const telt = schoon.replace(/\b(mo|jongen|hoor|zo|dan|nou|ja|ok(é|ay)?|ook|nog)\b/ig, ' ').split(/\s+/).filter(Boolean).length;
     if (telt < 3) {
-      gesprekTot = 0; bezig = false; wachtrij = null; Oor.stopSpel(); audio.pause(); add('jonas', 'Graag gedaan, Mo.'); zetAntwoord('Graag gedaan, Mo.'); standaardZin('Graag gedaan, Mo.', true); return;
+      gesprekTot = 0; bezig = false; wachtrij = null; stopPraten(); add('jonas', 'Graag gedaan, Mo.'); zetAntwoord('Graag gedaan, Mo.'); standaardZin('Graag gedaan, Mo.', true); return;
     }
     cmd = schoon;
   }
   if (RUIS.test(cmd) && !metNaam) return;
   stuur(cmd);
 };
+function stopPraten() { spraakId++; Oor.stopSpel(); audio.pause(); try { window.speechSynthesis && speechSynthesis.cancel(); } catch (e) {} spreekt = false; Oor.spreekt = false; sluitNa = false; env = []; }
 // Je praat dwars door Jonas heen: hij zwijgt en luistert (zoals Siri bij onderbreken).
-Oor.onBarge = () => { Oor.stopSpel(); audio.pause(); try { window.speechSynthesis && speechSynthesis.cancel(); } catch (e) {} spreekt = false; sluitNa = false; env = []; gesprekOpen(); toestand(); };
+Oor.onBarge = () => { stopPraten(); gesprekOpen(); toestand(); };
+// Vangnet: een tik op de bol (of Escape) stopt Jonas meteen.
+$('#orbwrap').addEventListener('click', () => { if (spreekt || Oor.speelt() || !audio.paused) { stopPraten(); gesprekOpen(); toestand(); } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { stopPraten(); toestand(); } });
 Oor.onFout = t => { $('#gehoord').textContent = t; };
 
 async function zetLuisteren(aan) {
