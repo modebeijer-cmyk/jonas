@@ -178,7 +178,8 @@ async def tts(request: Request):
     return Response(r.content, media_type="audio/mpeg")
 
 
-STT_MODELLEN = ["scribe_v2", "scribe_v1"]
+STT_MODELLEN = ["scribe_v2", "scribe_v3"]
+STT_TERMEN = ["Jonas", "Janus", "Hé Jonas", "Solana", "DeGiro", "Bitvavo", "Tradovate", "Binance", "Mo"]
 stt_teller = {"dag": "", "seconden": 0.0}
 STT_MAX_SECONDEN_PER_DAG = 3 * 3600  # plafond tegen een open microfoon die de hele dag uploadt
 
@@ -201,19 +202,26 @@ async def stt(request: Request):
     if stt_teller["seconden"] + seconden > STT_MAX_SECONDEN_PER_DAG:
         raise HTTPException(429, "Daglimiet voor spraakherkenning bereikt")
     stt_teller["seconden"] += seconden
+    pcm = audio[44:] if audio[:4] == b"RIFF" else audio
     r = None
+    # Eerst de snelste variant (ruwe PCM + namenlijst); lukt dat niet, dan steeds eenvoudiger.
+    varianten = []
+    for model in STT_MODELLEN:
+        varianten += [(model, True, True), (model, False, True), (model, False, False)]
     async with httpx.AsyncClient(timeout=30) as http:
-        for model in STT_MODELLEN:
-            r = await http.post(
-                "https://api.elevenlabs.io/v1/speech-to-text",
-                headers={"xi-api-key": key},
-                data={"model_id": model, "language_code": "nld", "tag_audio_events": "false"},
-                files={"file": ("uiting.wav", audio, "audio/wav")},
-            )
-            if r.status_code == 200:
+        for model, termen, ruw in varianten:
+            data = {"model_id": model, "language_code": "nld", "tag_audio_events": "false", "no_verbatim": "true"}
+            if termen:
+                data["keyterms"] = STT_TERMEN
+            if ruw:
+                data["file_format"] = "pcm_s16le_16"
+                files = {"file": ("uiting.pcm", pcm, "application/octet-stream")}
+            else:
+                files = {"file": ("uiting.wav", audio, "audio/wav")}
+            r = await http.post("https://api.elevenlabs.io/v1/speech-to-text", headers={"xi-api-key": key}, data=data, files=files)
+            if r.status_code == 200 or r.status_code in (401, 403):
                 break
-            if r.status_code in (401, 403):
-                break
+            store.log("stt_poging_mislukt", {"model": model, "termen": termen, "ruw": ruw, "status": r.status_code, "tekst": r.text[:200]})
     if r.status_code != 200:
         store.log("stt_fout", {"status": r.status_code, "tekst": r.text[:300]})
         reden = "geen toegang (zet 'Speech to Text' aan voor de ElevenLabs-sleutel)" if r.status_code in (401, 403) else f"fout {r.status_code}"
@@ -306,10 +314,6 @@ async def ask(request: Request):
         raise HTTPException(400, "Geen tekst")
     onderwerp = str(body.get("onderwerp") or "siri")[:40]
     history = histories.setdefault("ask:" + onderwerp, [])
-    if len(history) > 40:
-        del history[:-20]
-        while history and not (history[0]["role"] == "user" and isinstance(history[0]["content"], str)):
-            history.pop(0)
 
     async def stil(ev):
         return None

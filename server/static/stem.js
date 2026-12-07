@@ -7,11 +7,11 @@
 // De woordcontrole ("Jonas") gebeurt op de tekst, het gesprek-venster en het afsluiten in index.html.
 (() => {
   const CFG = {
-    PREROLL_MS: 500,        // zoveel geluid van vóór het spreken wordt meegenomen
+    PREROLL_MS: 650,        // zoveel geluid van vóór het spreken wordt meegenomen
     MIN_SPRAAK_MS: 240,     // korter dan dit is een klik of kuch, geen uiting
     MAX_UITING_MS: 14000,   // harde bovengrens per uiting
-    STIL_WACHT_MS: 850,     // stilte die een uiting afsluit zolang je Jonas nog moet wekken
-    STIL_GESPREK_MS: 1150,  // in een lopend gesprek mag je langer nadenken tussen zinnen
+    STIL_WACHT_MS: 1000,     // stilte die een uiting afsluit zolang je Jonas nog moet wekken
+    STIL_GESPREK_MS: 1300,  // in een lopend gesprek mag je langer nadenken tussen zinnen
     DREMPEL_MIN: 0.013,     // ondergrens voor "dit is spraak"
     DREMPEL_FACTOR: 3.0,    // spraak moet zoveel keer boven de achtergrondruis uitkomen
     BARGE_MS: 380,          // zo lang moet je boven Jonas' eigen geluid uitkomen om hem te onderbreken
@@ -61,7 +61,9 @@
     echo = 0; bargeMs = 0;
 
     if (!buf) {                                          // wachten op spraak
-      if (rms < thr * 0.9) ruis = ruis === 0 ? rms : ruis * 0.96 + rms * 0.04;   // ruisvloer leren
+      // Ruisvloer: zakt snel mee met stilte, stijgt alleen langzaam (zo went hij ook aan een ventilator of straatgeluid).
+      if (ruis === 0 || rms < ruis) ruis = ruis === 0 ? rms : ruis * 0.7 + rms * 0.3;
+      else ruis = Math.min(0.04, ruis + (rms - ruis) * 0.004);
       ringAdd(kopie, ms);
       stemFrames = rms > thr ? stemFrames + 1 : 0;
       Oor.stem = stemFrames > 0;
@@ -71,7 +73,7 @@
     }
     // Aan het opnemen
     buf.push(kopie); bufMs += ms;
-    if (rms > thr) { laatsteStem = nu; spraakMs += ms; }
+    if (rms > thr * 0.7) { laatsteStem = nu; if (rms > thr) spraakMs += ms; }   // lage drempel om te blijven opnemen: zachte woordeinden
     Oor.stem = rms > thr; Oor.level = Oor.stem ? Math.min(1, (rms - thr * 0.6) / 0.1) : 0;
     const stilte = nu - laatsteStem, grens = Oor.gesprek ? CFG.STIL_GESPREK_MS : CFG.STIL_WACHT_MS;
     if (stilte > grens || bufMs > CFG.MAX_UITING_MS) eind();
@@ -97,11 +99,13 @@
   function naarWav(delen, sr) {
     let n = 0; delen.forEach(d => n += d.length);
     const x = new Float32Array(n); let o = 0; delen.forEach(d => { x.set(d, o); o += d.length; });
+    let piek = 0; for (let i = 0; i < n; i++) { const a = Math.abs(x[i]); if (a > piek) piek = a; }
+    const versterk = piek > 0.004 ? Math.min(8, 0.85 / piek) : 1;   // zacht gesproken zinnen luider maken voor de spraakherkenning
     const doel = 16000, ratio = sr / doel, m = Math.floor(n / ratio), pcm = new Int16Array(m);
     for (let i = 0; i < m; i++) {
       const a = Math.floor(i * ratio), b = Math.min(n, Math.floor((i + 1) * ratio)); let s = 0;
       for (let j = a; j < b; j++) s += x[j];
-      const v = Math.max(-1, Math.min(1, s / Math.max(1, b - a))); pcm[i] = v < 0 ? v * 0x8000 : v * 0x7fff;
+      const v = Math.max(-1, Math.min(1, versterk * s / Math.max(1, b - a))); pcm[i] = v < 0 ? v * 0x8000 : v * 0x7fff;
     }
     const h = new DataView(new ArrayBuffer(44)), w = (p, t) => [...t].forEach((c, i) => h.setUint8(p + i, c.charCodeAt(0)));
     w(0, 'RIFF'); h.setUint32(4, 36 + m * 2, true); w(8, 'WAVEfmt '); h.setUint32(16, 16, true); h.setUint16(20, 1, true); h.setUint16(22, 1, true);
@@ -137,6 +141,27 @@
     sluit();
     try { await open(); } catch (e) { Oor.onFout && Oor.onFout('mic-fout: ' + (e.name || e.message)); }
   }
+
+  // Jonas' stem via dezelfde AudioContext als de microfoon: één audiosessie, dus de iPhone zet de microfoon niet stil of zachter.
+  let spel = null, an = null;
+  Oor.kanSpelen = () => !!ctx && ctx.state === 'running';
+  Oor.speelt = () => !!spel;
+  Oor.speel = async function (arrayBuf) {
+    if (!Oor.kanSpelen()) throw new Error('geen audio-context');
+    const ab = await new Promise((res, rej) => { const p = ctx.decodeAudioData(arrayBuf.slice(0), res, rej); if (p && p.catch) p.catch(rej); });
+    Oor.stopSpel();
+    const src = ctx.createBufferSource(); src.buffer = ab;
+    an = ctx.createAnalyser(); an.fftSize = 512; src.connect(an); an.connect(ctx.destination);
+    return new Promise(res => { const mijn = {src, res}; spel = mijn; src.onended = () => { if (spel === mijn) spel = null; res(); }; src.start(); });
+  };
+  Oor.stopSpel = function () { if (!spel) return; const s = spel; spel = null; try { s.src.onended = null; s.src.stop(); } catch (e) {} s.res(); };
+  Oor.uitLevel = function () {
+    if (!an || !spel) return 0;
+    const d = new Uint8Array(an.fftSize); an.getByteTimeDomainData(d); let s = 0;
+    for (let i = 0; i < d.length; i++) { const v = (d[i] - 128) / 128; s += v * v; }
+    return Math.min(1, Math.sqrt(s / d.length) * 3.2);
+  };
+  Oor.ontgrendel = () => { try { ctx && ctx.resume(); } catch (e) {} };
 
   Oor.start = async function () {
     if (Oor.actief) return;

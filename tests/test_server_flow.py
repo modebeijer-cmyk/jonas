@@ -91,6 +91,31 @@ def test_brain_tool_loop(srv):
     assert events == [{"soort": "tool", "naam": "overzicht"}]
 
 
+def test_beurt_herstelt_kapotte_geschiedenis(srv):
+    import brain
+    seen = {}
+
+    class FakeClient:
+        class messages:
+            @staticmethod
+            async def create(**kw):
+                seen["messages"] = list(kw["messages"])
+                return SimpleNamespace(content=[SimpleNamespace(type="text", text="Hallo Mo.")], stop_reason="end_turn",
+                                       usage=SimpleNamespace(input_tokens=1, output_tokens=1))
+
+    async def emit(e):
+        pass
+
+    kapot = [{"role": "assistant", "content": [SimpleNamespace(type="thinking", thinking="x", signature="s")]},
+             {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "weg", "content": "x"}]},
+             {"role": "user", "content": "eerste vraag"}, {"role": "assistant", "content": "eerste antwoord"}]
+    out = asyncio.run(brain.beurt(FakeClient, None, kapot, "hoi", emit))
+    assert out == "Hallo Mo."
+    assert [m["role"] for m in seen["messages"]] == ["user", "assistant", "user"]
+    assert all(isinstance(m["content"], str) for m in seen["messages"])
+    assert kapot[-2:] == [{"role": "user", "content": "hoi"}, {"role": "assistant", "content": "Hallo Mo."}]
+
+
 def test_model_cannot_reset_noodstop(srv):
     import brain
     assert "reset_noodstop" not in brain.ROUTES.values()

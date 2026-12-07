@@ -106,20 +106,49 @@ async def run_tool(hub, name: str, args: dict, creds=lambda: ("", "")):
     return result
 
 
+MAX_HISTORIE = 24  # berichten (alleen tekst) die van beurt naar beurt worden meegenomen
+
+
+def _alleen_tekst(history: list) -> list:
+    """Schone, geldige geschiedenis: afwisselend gebruiker/assistent, alleen tekst, begint bij de gebruiker."""
+    schoon = [m for m in history if isinstance(m.get("content"), str) and m.get("role") in ("user", "assistant")]
+    uit = []
+    for m in schoon:
+        if uit and uit[-1]["role"] == m["role"]:
+            uit[-1] = m
+        else:
+            uit.append(m)
+    while uit and uit[0]["role"] != "user":
+        uit.pop(0)
+    uit = uit[-MAX_HISTORIE:]
+    while uit and uit[0]["role"] != "user":
+        uit.pop(0)
+    return uit
+
+
 async def beurt(client, hub, history: list, user_text: str, emit, creds=lambda: ("", "")) -> str:
-    """Eén gespreksbeurt. `history` wordt bijgewerkt, `emit` krijgt tussentijdse meldingen."""
-    history.append({"role": "user", "content": user_text})
+    """Eén gespreksbeurt. `history` onthoudt alleen de tekst van eerdere beurten.
+
+    De tussenstappen (gereedschapsaanroepen, denkblokken) blijven binnen de beurt: zo kan een
+    afgebroken of mislukte beurt nooit een kapotte geschiedenis achterlaten en blijft er geen
+    denkblok over dat niet meer bij zijn gereedschapsaanroep past."""
+    history[:] = _alleen_tekst(history)
+    local = list(history) + [{"role": "user", "content": user_text}]
+    antwoord = "Ik ben na te veel stappen gestopt. Zeg het als ik verder moet."
     for _ in range(MAX_STEPS):
-        resp = await client.messages.create(model=MODEL, max_tokens=2048, system=SYSTEM + time.strftime("\n\nVandaag is het %A %d %B %Y, %H:%M (Nederlandse tijd)."), tools=TOOLS, messages=history)
+        resp = await client.messages.create(model=MODEL, max_tokens=2048, system=SYSTEM + time.strftime("\n\nVandaag is het %A %d %B %Y, %H:%M (Nederlandse tijd)."), tools=TOOLS, messages=local)
         store.add_usage(MODEL, resp.usage.input_tokens, resp.usage.output_tokens)
-        history.append({"role": "assistant", "content": resp.content})
+        local.append({"role": "assistant", "content": resp.content})
         if resp.stop_reason != "tool_use":
-            return "".join(b.text for b in resp.content if b.type == "text").strip()
+            antwoord = "".join(b.text for b in resp.content if b.type == "text").strip()
+            break
         results = []
         for block in resp.content:
             if block.type == "tool_use":
                 await emit({"soort": "tool", "naam": block.name})
                 out = await run_tool(hub, block.name, block.input, creds)
                 results.append({"type": "tool_result", "tool_use_id": block.id, "content": trim(out)})
-        history.append({"role": "user", "content": results})
-    return "Ik ben na te veel stappen gestopt. Zeg het als ik verder moet."
+        local.append({"role": "user", "content": results})
+    history.append({"role": "user", "content": user_text})
+    history.append({"role": "assistant", "content": antwoord or "(geen antwoord)"})
+    return antwoord
