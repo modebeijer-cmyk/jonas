@@ -10,6 +10,7 @@
 <link rel="manifest" href="/static/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/static/icon-180.png">
 <title>Jonas</title>
+<script>window.PAGINA_VERSIE = '__VERSIE__';</script>
 <style>
   :root { --bg:#0b0f14; --panel:#131a22; --line:#22303d; --text:#e6edf3; --dim:#8aa0b3; --accent:#4cc2ff; --bad:#ff5d5d; --ok:#4ad295; --warn:#ffb84c; }
   * { box-sizing:border-box; }
@@ -56,7 +57,7 @@
 <body data-st="uit">
 <div id="start"><div class="o"></div><div id="starttxt">Tik één keer om Jonas te laten luisteren</div></div>
 <header>
-  <h1>JONAS</h1><span id="dot" class="dot"></span><span id="bridge" style="color:var(--dim);font-size:13px">Mac: controleren…</span>
+  <h1>JONAS</h1><span id="dot" class="dot"></span><span id="bridge" style="color:var(--dim);font-size:13px">Mac: controleren…</span><small id="ver" style="color:#6d5f8c">v__VERSIE__</small>
   <span class="sp"></span>
   <button id="mic" type="button" title="Luisteren aan/uit">🎙</button>
   <button type="button" onclick="document.body.classList.toggle('chat'); try { localStorage.setItem('chat', document.body.classList.contains('chat') ? '1' : ''); } catch (e) {}">Chat</button>
@@ -97,8 +98,8 @@
     </details>
   </aside>
 </main>
-<script src="/static/bol.js"></script>
-<script src="/static/stem.js"></script>
+<script src="/static/bol.js?v=__VERSIE__"></script>
+<script src="/static/stem.js?v=__VERSIE__"></script>
 <script>
 const $ = s => document.querySelector(s);
 const log = $('#log');
@@ -290,6 +291,7 @@ document.addEventListener('visibilitychange', async () => { if (!document.hidden
 async function refresh() {
   try {
     const h = await api('/api/health');
+    if (h.versie && window.PAGINA_VERSIE && h.versie !== window.PAGINA_VERSIE && !bezig && !spreekt) { location.reload(); return; }
     $('#dot').className = 'dot ' + (h.bridge_online ? 'on' : 'off');
     $('#bridge').textContent = h.bridge_online ? 'Mac verbonden' : 'Mac niet bereikbaar';
     const u = h.verbruik_maand; let extra = '';

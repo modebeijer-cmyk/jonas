@@ -29,7 +29,14 @@ KEYS = ["ANTHROPIC_API_KEY", "ELEVENLABS_API_KEY", "ELEVENLABS_VOICE_ID", "GOOGL
 STATIC = Path(__file__).parent / "static"
 
 app = FastAPI(title="Jonas")
-app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
+class GeenCacheStatic(StaticFiles):
+    async def get_response(self, path, scope):
+        r = await super().get_response(path, scope)
+        r.headers["Cache-Control"] = "no-store, max-age=0"
+        return r
+
+
+app.mount("/static", GeenCacheStatic(directory=str(Path(__file__).parent / "static")), name="static")
 hub = Hub()
 histories: dict[str, list] = {}
 
@@ -90,7 +97,9 @@ def client():
 @app.get("/")
 async def index(request: Request):
     need_user(request)
-    return FileResponse(STATIC / "index.html")
+    # Altijd de nieuwste pagina: Safari bewaart anders oude versies, en dan zie je nieuwe functies niet.
+    html = (STATIC / "index.html").read_text(encoding="utf-8").replace("__VERSIE__", versie())
+    return Response(html, media_type="text/html", headers={"Cache-Control": "no-store, max-age=0"})
 
 
 def versie() -> str:
