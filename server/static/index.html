@@ -78,6 +78,9 @@
   <aside>
     <h2>Bots</h2><div id="bots">laden…</div>
     <h2>Verbruik deze maand</h2><div id="use" class="card"><small>…</small></div>
+    <h2>Wensenlijst</h2>
+    <div class="card"><small id="wensinfo">laden…</small>
+      <p><button type="button" onclick="kopieerWensen()">Kopieer voor Claude</button></p></div>
     <h2>Instellingen</h2>
     <details><summary>Sleutels en bridge</summary>
       <div id="sleutels"></div>
@@ -293,7 +296,7 @@ function stopPraten() { spraakId++; Oor.stopSpel(); audio.pause(); try { window.
 // Je praat dwars door Jonas heen: hij zwijgt en luistert (zoals Siri bij onderbreken).
 Oor.onBarge = () => { stopPraten(); gesprekOpen(); toestand(); };
 // Vangnet: een tik op de bol (of Escape) stopt Jonas meteen.
-$('#orbwrap').addEventListener('click', () => { if (spreekt || Oor.speelt() || !audio.paused) { stopPraten(); gesprekOpen(); toestand(); } });
+document.body.addEventListener('click', e => { if (e.target.closest('button, input, textarea, aside, summary, #start')) return; if (spreekt || Oor.speelt() || !audio.paused) { stopPraten(); gesprekOpen(); toestand(); } });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { stopPraten(); toestand(); } });
 Oor.onFout = t => { $('#gehoord').textContent = t; };
 
@@ -319,6 +322,10 @@ async function refresh() {
   try {
     const h = await api('/api/health');
     if (h.versie && window.PAGINA_VERSIE && h.versie !== window.PAGINA_VERSIE && !bezig && !spreekt && !sttBezig && !Oor.stem && Date.now() > gesprekTot) { location.reload(); return; }
+    if (h.stem !== undefined && h.stem !== window.__stem) {   // andere stem gekozen: korte standaardzinnen opnieuw ophalen
+      const eerste = window.__stem === undefined; window.__stem = h.stem;
+      if (!eerste) { for (const k of Object.keys(vast)) delete vast[k]; if (listening) { haalVast('Ja, Mo?'); haalVast('Graag gedaan, Mo.'); haalVast('Even kijken, Mo.'); haalVast('Ik ben er nog mee bezig, Mo.'); } }
+    }
     $('#dot').className = 'dot ' + (h.bridge_online ? 'on' : 'off');
     $('#bridge').textContent = h.bridge_online ? 'Mac verbonden' : 'Mac niet bereikbaar';
     const u = h.verbruik_maand; let extra = '';
@@ -340,10 +347,12 @@ async function importeer() {
   const f = $('#imp').files[0]; if (!f) return; $('#impstatus').textContent = 'bezig…';
   try { const r = await fetch('/api/import', {method:'POST', body: f}); const j = await r.json(); $('#impstatus').textContent = r.ok ? j.gesprekken + ' gesprekken geïmporteerd' : (j.detail || 'mislukt'); } catch(e) { $('#impstatus').textContent = e.message; }
 }
+async function wensen() { try { const w = await api('/api/wensenlijst'); window.__wensen = w.markdown; $('#wensinfo').textContent = w.aantal ? w.aantal + ' dingen die ik nog niet kan' : 'Niets openstaand'; } catch (e) {} }
+async function kopieerWensen() { await wensen(); try { await navigator.clipboard.writeText(window.__wensen || ''); $('#wensinfo').textContent = 'Gekopieerd. Plak het in de chat met Claude.'; } catch (e) { $('#wensinfo').textContent = 'Kopiëren lukte niet; selecteer de tekst: ' + (window.__wensen || '').slice(0, 200); } }
 async function gstatus() { try { const h = await api('/api/health'); $('#gstatus').textContent = (h.google_gekoppeld ? 'Google gekoppeld' : 'Google nog niet gekoppeld') + ' · ' + h.geheugen_gesprekken + ' gesprekken in het geheugen'; } catch(e){} }
 async function noodstop() { if (!confirm('Alle bots stoppen?')) return; try { const r = await api('/api/noodstop', {method:'POST'}); add('jonas', 'Noodstop uitgevoerd. ' + JSON.stringify(r.resultaat).slice(0,300)); } catch(e) { add('jonas', 'Noodstop mislukt: ' + e.message); } }
 async function opheffen() { try { const r = await api('/api/noodstop/opheffen', {method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({bot:$('#nbot').value.trim(), zin:$('#nzin').value})}); add('jonas', 'Opgeheven: ' + JSON.stringify(r.resultaat)); } catch(e) { add('jonas', e.message); } }
-refresh(); loadSettings(); gstatus(); setInterval(refresh, 15000);
+refresh(); loadSettings(); gstatus(); wensen(); setInterval(refresh, 15000); setInterval(wensen, 60000);
 </script>
 </body>
 </html>

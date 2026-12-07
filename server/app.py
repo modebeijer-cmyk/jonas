@@ -120,7 +120,8 @@ async def health(request: Request):
     info = {"bridge_online": hub.online, "anthropic_sleutel": bool(sec.get("ANTHROPIC_API_KEY")),
             "elevenlabs_sleutel": bool(sec.get("ELEVENLABS_API_KEY")), "model": brain.MODEL,
             "verbruik_maand": store.month_usage(), "google_gekoppeld": google.verbonden(),
-            "geheugen_gesprekken": memory.aantal(), "versie": versie()}
+            "geheugen_gesprekken": memory.aantal(), "versie": versie(),
+            "stem": (sec.get("ELEVENLABS_VOICE_ID") or "") + (sec.get("ELEVENLABS_MODEL") or "")}
     if info["anthropic_sleutel"]:
         try:
             await anthropic.AsyncAnthropic(api_key=sec["ANTHROPIC_API_KEY"]).models.retrieve(brain.MODEL)
@@ -146,6 +147,12 @@ async def status(request: Request):
 async def log(request: Request):
     need_user(request)
     return store.recent(80)
+
+
+@app.get("/api/wensenlijst")
+async def wensenlijst(request: Request):
+    need_user(request)
+    return {"markdown": store.wensen_markdown(), "aantal": len(store.wensen())}
 
 
 @app.get("/api/settings")
@@ -174,6 +181,7 @@ async def tts(request: Request):
     need_user(request)
     sec = read_secrets()
     key, voice = sec.get("ELEVENLABS_API_KEY"), sec.get("ELEVENLABS_VOICE_ID")
+    model = sec.get("ELEVENLABS_MODEL") or "eleven_multilingual_v2"
     if not key or not voice:
         raise HTTPException(404, "Stem is nog niet ingesteld")
     text = str((await request.json()).get("text", ""))[:700]
@@ -181,8 +189,9 @@ async def tts(request: Request):
         r = await http.post(
             f"https://api.elevenlabs.io/v1/text-to-speech/{voice}",
             headers={"xi-api-key": key, "accept": "audio/mpeg"},
-            json={"text": text, "model_id": "eleven_multilingual_v2",
-                  "voice_settings": {"stability": 0.6, "similarity_boost": 0.8}},
+            json={"text": text, "model_id": model,
+                  "voice_settings": {"stability": 0.6, "similarity_boost": 0.8},
+                  **({"language_code": "nl"} if model in ("eleven_turbo_v2_5", "eleven_flash_v2_5") else {})},
         )
     if r.status_code != 200:
         store.log("tts_fout", {"status": r.status_code, "tekst": r.text[:200]})

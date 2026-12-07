@@ -127,3 +127,53 @@ def test_gereedschappen_bereikbaar_via_brein(zelf, tmp_path, monkeypatch):
     assert "github_token" in out
     out = asyncio.run(brain.run_tool(None, "jonas_wijzig", {"pad": "bridge/guard.py", "oud": "a", "nieuw": "b"}))
     assert "fout" in out
+
+
+def test_stemkeuze_alleen_stem_instellingen(tmp_path, monkeypatch):
+    import asyncio
+    monkeypatch.setenv("JONAS_SECRETS_FILE", str(tmp_path / "s.env"))
+    monkeypatch.setenv("JONAS_SECRETS", str(tmp_path / "l.env"))
+    (tmp_path / "s.env").write_text("ELEVENLABS_API_KEY=geheim\nELEVENLABS_VOICE_ID=oud123\n")
+    sys.path.insert(0, str(ROOT / "server"))
+    sys.modules.pop("stemkeuze", None)
+    import stemkeuze
+    importlib.reload(stemkeuze)
+    aanroepen = []
+
+    async def nep(methode, pad, **kw):
+        aanroepen.append((methode, pad))
+        if pad == "/v1/shared-voices":
+            return {"voices": [{"name": "Daan", "voice_id": "nl1", "public_owner_id": "o1", "language": "nl", "gender": "male"}]}
+        return {"voice_id": "nl1"}
+    monkeypatch.setattr(stemkeuze, "_api", nep)
+    z = asyncio.run(stemkeuze.zoeken("rustig"))
+    assert z["stemmen"][0]["voice_id"] == "nl1"
+    out = asyncio.run(stemkeuze.kiezen("nl1", "eleven_flash_v2_5"))
+    assert out["vorige_stem_id"] == "oud123"
+    tekst = (tmp_path / "s.env").read_text()
+    assert "ELEVENLABS_VOICE_ID=nl1" in tekst and "ELEVENLABS_API_KEY=geheim" in tekst and "ELEVENLABS_MODEL=eleven_flash_v2_5" in tekst
+    with pytest.raises(RuntimeError):
+        asyncio.run(stemkeuze.kiezen("../../x"))
+    with pytest.raises(RuntimeError):
+        asyncio.run(stemkeuze.kiezen("nl1", "onbekend_model"))
+    with pytest.raises(RuntimeError):
+        stemkeuze._zet("ELEVENLABS_API_KEY", "x")
+
+
+def test_wensenlijst_en_lessen(tmp_path, monkeypatch):
+    monkeypatch.setenv("JONAS_DB", str(tmp_path / "j.db"))
+    sys.path.insert(0, str(ROOT / "server"))
+    sys.modules.pop("store", None)
+    import store
+    importlib.reload(store)
+    a = store.wens_toevoegen("Stem aanpassen naar Nederlands", "geen gereedschap", "ElevenLabs-rechten")
+    b = store.wens_toevoegen("stem aanpassen naar nederlands", "x", "y")
+    assert b["al_op_de_lijst"] and store.wensen()[0]["aantal"] == 2
+    assert "Stem aanpassen" in store.wensen_markdown()
+    store.wens_status(a["wens_nr"], "opgelost")
+    assert not store.wensen()
+    l = store.les_toevoegen("Mo wil korte antwoorden")
+    assert "korte antwoorden" in store.lessen_tekst()
+    assert store.les_toevoegen("mo wil korte antwoorden")["les"] == "stond er al"
+    store.les_vergeten(l["les_nr"])
+    assert store.lessen_tekst() == ""

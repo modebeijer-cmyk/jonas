@@ -48,7 +48,7 @@
     if (Oor.spreekt) {                                  // Jonas praat: alleen onderbreken-detectie
       if (buf) eind();                                  // een nog lopende opname van jou niet kwijtraken
       echo = echo === 0 ? rms : echo * 0.97 + rms * 0.03;
-      const hard = rms > Math.max(0.03, echo * 2.2);
+      const hard = rms > Math.max(0.018, echo * 2.4);
       bargeMs = hard ? bargeMs + ms : Math.max(0, bargeMs - ms * 0.5);   // korte pauzes tussen lettergrepen breken het niet af
       Oor.level = 0; Oor.stem = false;
       if (bargeMs >= CFG.BARGE_MS) {
