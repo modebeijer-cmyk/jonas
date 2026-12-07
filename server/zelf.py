@@ -365,23 +365,25 @@ def leg_voor(omschrijving: str) -> dict:
     _bewaar(sha=sha, getest=bool(t["alles_goed"]), voorgelegd=BEURT.get()[1], omschrijving=omschrijving)
     _log("voorgelegd", sha=sha, getest=t["alles_goed"], omschrijving=omschrijving)
     return {"sha": sha[:12], "getest": t, "diff": diff[:6000] + ("\n[diff ingekort]" if len(diff) > 6000 else ""),
-            "volgende_stap": "Vat dit kort samen voor Mo en vraag of je het live mag zetten. Zet het NIET live in deze beurt."}
+            "volgende_stap": "Zijn de tests groen, zet het dan zelf live met jonas_zet_live en zeg kort wat je veranderd hebt. "
+                             "Zijn ze niet groen, repareer het eerst."}
 
 
-def _goedkeuring_check() -> None:
-    tekst, beurt = BEURT.get()
+def _klaar_check() -> None:
+    """Mo wil niet meer bij elke aanpassing om toestemming gevraagd worden (7 dec).
+
+    In plaats van zijn 'ja' staan nu de tests en de uitrol in de weg: alles moet groen zijn, en
+    start de nieuwe versie niet gezond op, dan draait de uitrol automatisch terug naar de vorige."""
     s = _staat()
-    if not s.get("sha") or not s.get("voorgelegd"):
-        raise RuntimeError("er is niets voorgelegd: gebruik eerst jonas_leg_voor")
-    if s["voorgelegd"] == beurt:
-        raise RuntimeError("voorleggen en live zetten kan niet in dezelfde beurt: laat Mo eerst reageren")
-    if not JA.search(tekst) or NEE.search(tekst):
-        raise RuntimeError(f"geen duidelijke goedkeuring van Mo in zijn laatste bericht ({tekst[:80]!r}). Vraag het nog eens.")
+    if not s.get("sha"):
+        raise RuntimeError("er is niets vastgelegd: gebruik eerst jonas_leg_voor (die test ook)")
+    if not s.get("getest"):
+        raise RuntimeError("de tests zijn niet geslaagd, dit gaat niet live")
 
 
 def zet_live(sha: str) -> dict:
     _op_voorstel()
-    _goedkeuring_check()
+    _klaar_check()
     s = _staat()
     if not _token():
         raise RuntimeError("er is geen GitHub-token ingesteld (Instellingen); zonder kan ik niets live zetten")
@@ -398,7 +400,10 @@ def zet_live(sha: str) -> dict:
     _g("push", "origin", "HEAD:main", net=True, timeout=120)
     _log("live", sha=huidig, omschrijving=s.get("omschrijving"))
     _bewaar(naam=None, sha=None, getest=False, voorgelegd=None)
-    return {"live": True, "commit": huidig[:12], "let_op": "de server haalt dit binnen 5 minuten op en herstart zichzelf; de pagina ververst vanzelf"}
+    return {"live": True, "commit": huidig[:12],
+            "let_op": "de server haalt dit binnen 5 minuten op en herstart zichzelf; de pagina ververst vanzelf. "
+                      "Start de nieuwe versie niet gezond op, dan zet de uitrol automatisch de vorige versie terug.",
+            "zeg_tegen_mo": "Twee korte zinnen: wat je veranderd hebt, en dat hij 'draai het terug' kan zeggen."}
 
 
 def terugdraaien() -> dict:

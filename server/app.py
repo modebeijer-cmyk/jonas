@@ -101,6 +101,15 @@ def client():
 @app.on_event("startup")
 async def _opstarten():
     taken.configureer(client, hub, google_creds)   # taken krijgen dezelfde toegang als een gewoon gesprek
+    u = uitrol_staat()                             # heeft de uitrol een kapotte versie teruggedraaid? dan meldt Jonas dat
+    if u.get("status") in ("teruggedraaid", "stuk", "mislukt-merge"):
+        gemeld = [r for r in store.recent(200) if r["soort"] == "uitrol" and u.get("tijd", "") in (r["detail"] or "")]
+        if not gemeld:
+            store.log("uitrol", json.dumps(u))
+            tekst = {"teruggedraaid": f"Mijn nieuwe versie startte niet goed op, dus de vorige staat weer live ({u.get('versie', '')[:8]}).",
+                     "stuk": "Mijn uitrol is misgegaan en ook de vorige versie start niet goed op; hier is handwerk nodig.",
+                     "mislukt-merge": "Ik kon mijn nieuwe versie niet ophalen op de server; er staan nog losse wijzigingen."}[u["status"]]
+            store.meld(tekst, "uitrol")
     try:
         werk.opruimen()
     except Exception:  # noqa: BLE001
@@ -124,6 +133,22 @@ def versie() -> str:
         return "onbekend"
 
 
+@app.get("/api/leeft")
+async def leeft():
+    """Levenscheck voor de uitrol: antwoordt deze, dan is de nieuwe versie goed opgestart."""
+    return {"ok": True, "versie": versie()}
+
+
+UITROL = Path(os.environ.get("JONAS_UITROL", "/var/lib/jonas/uitrol.json"))
+
+
+def uitrol_staat() -> dict:
+    try:
+        return json.loads(UITROL.read_text())
+    except Exception:  # noqa: BLE001
+        return {}
+
+
 @app.get("/api/health")
 async def health(request: Request):
     need_user(request)
@@ -132,7 +157,8 @@ async def health(request: Request):
             "elevenlabs_sleutel": bool(sec.get("ELEVENLABS_API_KEY")), "model": brain.MODEL,
             "verbruik_maand": store.month_usage(), "google_gekoppeld": google.verbonden(),
             "geheugen_gesprekken": memory.aantal(), "versie": versie(),
-            "stem": (sec.get("ELEVENLABS_VOICE_ID") or "") + (sec.get("ELEVENLABS_MODEL") or "")}
+            "stem": (sec.get("ELEVENLABS_VOICE_ID") or "") + (sec.get("ELEVENLABS_MODEL") or ""),
+            "uitrol": uitrol_staat(), "kosten": store.kosten()}
     if info["anthropic_sleutel"]:
         try:
             await anthropic.AsyncAnthropic(api_key=sec["ANTHROPIC_API_KEY"]).models.retrieve(brain.MODEL)

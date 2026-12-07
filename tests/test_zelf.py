@@ -60,25 +60,15 @@ def test_wijzig_eist_precies_een_treffer(zelf):
         zelf.wijzig("server/static/index.html", "<title>Jonas</title>", "<title>Jonas</title>")
 
 
-def test_volledige_keten_en_goedkeuring(zelf):
+def test_volledige_keten_zelf_live(zelf):
+    """Mo wil niet meer bij elke aanpassing gevraagd worden: groene tests zijn genoeg, de uitrol draait zelf terug."""
     zelf.start("titel aanpassen")
     zelf.zet_beurt("verander de titel")
     zelf.wijzig("server/static/index.html", "<title>Jonas</title>", "<title>Jonas assistent</title>")
     r = zelf.leg_voor("titel aangepast")
     assert r["getest"]["alles_goed"], r["getest"]
     sha = r["sha"]
-    # in dezelfde beurt kan het niet live
-    with pytest.raises(RuntimeError, match="dezelfde beurt"):
-        zelf.zet_live(sha)
-    # volgende beurt, geen goedkeuring
-    zelf.zet_beurt("hm, ik weet het niet")
-    with pytest.raises(RuntimeError, match="goedkeuring"):
-        zelf.zet_live(sha)
-    zelf.zet_beurt("nee wacht even")
-    with pytest.raises(RuntimeError, match="goedkeuring"):
-        zelf.zet_live(sha)
-    # goedkeuring maar geen GitHub-sleutel
-    zelf.zet_beurt("ja, zet maar live")
+    # geen GitHub-sleutel: dan lukt live zetten niet
     with pytest.raises(RuntimeError, match="GitHub"):
         zelf.zet_live(sha)
     os.environ["GITHUB_TOKEN"] = "testtoken"
@@ -102,7 +92,7 @@ def test_volledige_keten_en_goedkeuring(zelf):
     assert "titel aangepast" in t["teruggedraaid"]
 
 
-def test_kapotte_wijziging_wordt_niet_goedgekeurd(zelf):
+def test_kapotte_wijziging_gaat_niet_live(zelf):
     zelf.start("kapot")
     zelf.zet_beurt("maak iets kapot")
     zelf.wijzig("server/brain.py", "import asyncio\n", "import asyncio\nthis is not python\n")

@@ -79,3 +79,28 @@ def test_kosten_melden_bij_een_grens(w):
     eerste = store.kosten_controle()
     assert eerste and "euro" in eerste[0]
     assert store.kosten_controle() == []              # niet twee keer melden
+
+
+def test_uitrol_terugdraaien_wordt_gemeld(tmp_path, monkeypatch):
+    """Draait de uitrol een kapotte versie terug, dan hoort Mo dat van Jonas."""
+    import importlib
+    import json
+    import sys
+    monkeypatch.setenv("JONAS_DEV", "1")
+    monkeypatch.setenv("JONAS_DB", str(tmp_path / "j.db"))
+    monkeypatch.setenv("JONAS_SECRETS_FILE", str(tmp_path / "s.env"))
+    monkeypatch.setenv("JONAS_TOKEN_FILE", str(tmp_path / "tok"))
+    u = tmp_path / "uitrol.json"
+    u.write_text(json.dumps({"tijd": "2026-12-07T22:00:00+01:00", "status": "teruggedraaid", "versie": "abc1234567", "vorige": "def"}))
+    monkeypatch.setenv("JONAS_UITROL", str(u))
+    for m in ["store", "hub", "brain", "app", "werk", "taken"]:
+        sys.modules.pop(m, None)
+    import app
+    importlib.reload(app)
+    from fastapi.testclient import TestClient
+    import store
+    with TestClient(app.app) as c:
+        assert c.get("/api/leeft").json()["ok"] is True
+        assert c.get("/api/health").json()["uitrol"]["status"] == "teruggedraaid"
+    m = store.open_meldingen()
+    assert any("startte niet goed op" in x["tekst"] for x in m)
