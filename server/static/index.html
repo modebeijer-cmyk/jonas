@@ -78,6 +78,15 @@
   <aside>
     <h2>Bots</h2><div id="bots">laden…</div>
     <h2>Verbruik deze maand</h2><div id="use" class="card"><small>…</small></div>
+    <h2>Inloggen voor Jonas</h2>
+    <div class="card"><small>Eén keer inloggen in Jonas' eigen browser; daarna blijft hij ingelogd. Jij typt de wachtwoorden, Jonas niet.</small>
+      <p><button type="button" onclick="browserPaneel()">Open browser</button></p>
+      <div id="bpaneel" style="display:none">
+        <div style="display:flex;gap:6px;margin-bottom:6px"><input id="burl" type="text" placeholder="github.com/login" style="font-size:13px"><button type="button" onclick="bGa()">Ga</button></div>
+        <img id="bbeeld" style="width:100%;border:1px solid var(--line);border-radius:8px;cursor:crosshair" alt="browser">
+        <div style="display:flex;gap:6px;margin-top:6px"><input id="btekst" type="text" placeholder="typ hier (ook wachtwoord)" autocomplete="off" style="font-size:13px"><button type="button" onclick="bTyp(false)">Typ</button><button type="button" onclick="bTyp(true)">Typ + Enter</button></div>
+        <div style="margin-top:6px"><button type="button" onclick="bToets('Enter')">Enter</button> <button type="button" onclick="bToets('Tab')">Tab</button> <button type="button" onclick="bToets('Backspace')">Wis</button> <button type="button" onclick="browserPaneel(true)">Sluit</button></div>
+      </div></div>
     <h2>Wensenlijst</h2>
     <div class="card"><small id="wensinfo">laden…</small>
       <p><button type="button" onclick="kopieerWensen()">Kopieer voor Claude</button></p></div>
@@ -347,6 +356,16 @@ async function importeer() {
   const f = $('#imp').files[0]; if (!f) return; $('#impstatus').textContent = 'bezig…';
   try { const r = await fetch('/api/import', {method:'POST', body: f}); const j = await r.json(); $('#impstatus').textContent = r.ok ? j.gesprekken + ' gesprekken geïmporteerd' : (j.detail || 'mislukt'); } catch(e) { $('#impstatus').textContent = e.message; }
 }
+let bTimer = null;
+function browserPaneel(sluit) {
+  const p = $('#bpaneel'); if (sluit) { p.style.display = 'none'; clearInterval(bTimer); return; }
+  p.style.display = 'block'; const ververs = () => { $('#bbeeld').src = '/api/browser/beeld?t=' + Date.now(); }; ververs(); clearInterval(bTimer); bTimer = setInterval(ververs, 1200);
+}
+async function bPost(o) { try { await api('/api/browser/mo', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(o)}); } catch (e) { $('#gehoord').textContent = e.message; } }
+function bGa() { bPost({soort: 'ga', url: $('#burl').value.trim()}); }
+function bTyp(enter) { const t = $('#btekst').value; $('#btekst').value = ''; bPost({soort: 'typ', tekst: t, enter}); }
+function bToets(k) { bPost({soort: 'toets', toets: k}); }
+document.addEventListener('click', e => { if (e.target.id !== 'bbeeld') return; const r = e.target.getBoundingClientRect(); bPost({soort: 'klik', x: (e.clientX - r.left) / r.width * 1280, y: (e.clientY - r.top) / r.height * 800}); });
 async function wensen() { try { const w = await api('/api/wensenlijst'); window.__wensen = w.markdown; $('#wensinfo').textContent = w.aantal ? w.aantal + ' dingen die ik nog niet kan' : 'Niets openstaand'; } catch (e) {} }
 async function kopieerWensen() { await wensen(); try { await navigator.clipboard.writeText(window.__wensen || ''); $('#wensinfo').textContent = 'Gekopieerd. Plak het in de chat met Claude.'; } catch (e) { $('#wensinfo').textContent = 'Kopiëren lukte niet; selecteer de tekst: ' + (window.__wensen || '').slice(0, 200); } }
 async function gstatus() { try { const h = await api('/api/health'); $('#gstatus').textContent = (h.google_gekoppeld ? 'Google gekoppeld' : 'Google nog niet gekoppeld') + ' · ' + h.geheugen_gesprekken + ' gesprekken in het geheugen'; } catch(e){} }

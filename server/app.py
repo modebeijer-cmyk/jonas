@@ -149,6 +149,40 @@ async def log(request: Request):
     return store.recent(80)
 
 
+@app.get("/api/browser/beeld")
+async def browser_beeld(request: Request):
+    need_user(request)
+    import browser
+    try:
+        return Response(await browser.beeld_jpeg(), media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(503, str(e)[:200])
+
+
+@app.post("/api/browser/mo")
+async def browser_mo(request: Request):
+    """Mo bedient de browser van Jonas (inloggen): klik, typen, toets, adres."""
+    need_user(request)
+    import browser
+    b = await request.json()
+    try:
+        if b.get("soort") == "klik":
+            await browser.mo_klik(b["x"], b["y"])
+        elif b.get("soort") == "typ":
+            await browser.mo_typ(str(b.get("tekst", ""))[:300], bool(b.get("enter")))
+        elif b.get("soort") == "toets":
+            await browser.mo_toets(str(b.get("toets", ""))[:30])
+        elif b.get("soort") == "ga":
+            await browser.mo_ga_naar(str(b.get("url", ""))[:500])
+        else:
+            raise HTTPException(400, "onbekend")
+    except HTTPException:
+        raise
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(503, str(e)[:200])
+    return {"ok": True}
+
+
 @app.get("/api/wensenlijst")
 async def wensenlijst(request: Request):
     need_user(request)
