@@ -25,7 +25,7 @@ LEGACY_SECRETS = Path(os.environ.get("JONAS_SECRETS", "/etc/jonas/secrets.env"))
 TOKEN_FILE = Path(os.environ.get("JONAS_TOKEN_FILE", "/var/lib/jonas/bridge_token"))
 ALLOWED = os.environ.get("JONAS_ALLOWED_LOGIN", "")
 DEV = os.environ.get("JONAS_DEV") == "1"
-KEYS = ["ANTHROPIC_API_KEY", "ELEVENLABS_API_KEY", "ELEVENLABS_VOICE_ID", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"]
+KEYS = ["ANTHROPIC_API_KEY", "ELEVENLABS_API_KEY", "ELEVENLABS_VOICE_ID", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GITHUB_TOKEN"]
 STATIC = Path(__file__).parent / "static"
 
 app = FastAPI(title="Jonas")

@@ -86,6 +86,7 @@
       <label>ElevenLabs stem-ID</label><input id="k3" type="text">
       <label>Google client-ID</label><input id="k4" type="password">
       <label>Google client-geheim</label><input id="k5" type="password">
+      <label>GitHub-sleutel (laat Jonas zichzelf aanpassen)</label><input id="k6" type="password" placeholder="github_pat_…">
       <p><button onclick="bewaar()">Bewaren</button></p>
       <label>Bridge-token (zet dit in bridge.json op je Mac)</label>
       <input id="tok" type="text" readonly onclick="this.select()">
@@ -209,7 +210,7 @@ function toestand() {
     klaarMetSpreken();
   }
   if (!spreekt && (Oor.speelt() || !audio.paused)) { Oor.stopSpel(); audio.pause(); }   // vangnet: hij mag niet praten maar klinkt nog
-  if (bezig && Date.now() - gesprekStart > 100000) bezig = false;
+  if (bezig && Date.now() - gesprekStart > 320000) bezig = false;
   const st = !listening ? 'uit' : spreekt ? 'spreekt' : (bezig || sttBezig) ? 'denkt' : Date.now() < gesprekTot ? 'luistert' : 'wacht';
   if (document.body.dataset.st !== st) { document.body.dataset.st = st; $('#orbtxt').textContent = LABELS[st]; }
   Oor.gesprek = Date.now() < gesprekTot;
@@ -228,15 +229,16 @@ async function vraag(cmd) {
   add('me', cmd); bezig = true; gesprekStart = Date.now(); gesprekOpen(); zetAntwoord('…'); toestand();
   try {
     let antwoord, filler = null;
-    const stop = new AbortController(), to = setTimeout(() => stop.abort(), 90000);
+    const stop = new AbortController(), to = setTimeout(() => stop.abort(), 300000);   // aanpassingen aan Jonas zelf kunnen minuten duren
     // Duurt het even (gereedschap gebruiken), dan zegt Jonas dat, zoals Siri "een momentje" zegt.
     const fl = setTimeout(() => { if (bezig && !spreekt && vast['Even kijken, Mo.']) filler = standaardZin('Even kijken, Mo.'); }, 2800);
+    const nog = setInterval(() => { if (!bezig) { clearInterval(nog); return; } if (!spreekt && vast['Ik ben er nog mee bezig, Mo.']) standaardZin('Ik ben er nog mee bezig, Mo.'); }, 40000);
     try {
       const r = await fetch('/api/ask', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({text: cmd}), signal: stop.signal});
       const j = await r.json().catch(() => ({}));
       antwoord = r.ok ? (j.antwoord || '(geen antwoord)') : 'Fout ' + r.status + (j.detail ? ': ' + j.detail : '');
     } catch (e) { antwoord = e.name === 'AbortError' ? 'Dat duurde te lang.' : 'Ik kan de server niet bereiken.'; }
-    clearTimeout(to); clearTimeout(fl); bezig = false;
+    clearTimeout(to); clearTimeout(fl); clearInterval(nog); bezig = false;
     if (filler) { try { await filler; } catch (e) {} }
     add('jonas', antwoord); zetAntwoord(antwoord); toestand();
     await speak(antwoord);
@@ -299,7 +301,7 @@ async function zetLuisteren(aan) {
   listening = aan; $('#mic').classList.toggle('aan', aan);
   if (aan) {
     try { await Oor.start(); $('#start').style.display = 'none'; $('#gehoord').textContent = 'microfoon aan';
-      if (!vast['Ja, Mo?']) { haalVast('Ja, Mo?'); haalVast('Graag gedaan, Mo.'); haalVast('Even kijken, Mo.'); }
+      if (!vast['Ja, Mo?']) { haalVast('Ja, Mo?'); haalVast('Graag gedaan, Mo.'); haalVast('Even kijken, Mo.'); haalVast('Ik ben er nog mee bezig, Mo.'); }
       Oor.ding(true);
       try { if (navigator.wakeLock) wl = await navigator.wakeLock.request('screen'); } catch (e) {}
     } catch (e) { listening = false; $('#start').style.display = 'flex'; $('#gehoord').textContent = (e.name === 'NotAllowedError' || e.name === 'SecurityError') ? 'Geen toegang tot de microfoon. Zet hem aan in Instellingen > Safari > Microfoon.' : 'mic-fout: ' + (e.name || e.message); }
@@ -331,8 +333,8 @@ async function refresh() {
 async function loadSettings() { try { const s = await api('/api/settings'); $('#tok').value = s.bridge_token;
   $('#sleutels').innerHTML = Object.entries(s.sleutels).map(([k,v]) => `<small>${k}: ${v || 'niet ingesteld'}</small><br>`).join(''); } catch(e){} }
 async function bewaar() {
-  await api('/api/settings', {method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({ANTHROPIC_API_KEY:$('#k1').value, ELEVENLABS_API_KEY:$('#k2').value, ELEVENLABS_VOICE_ID:$('#k3').value, GOOGLE_CLIENT_ID:$('#k4').value, GOOGLE_CLIENT_SECRET:$('#k5').value})});
-  ['#k1','#k2','#k3','#k4','#k5'].forEach(i => $(i).value = ''); loadSettings(); refresh();
+  await api('/api/settings', {method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({ANTHROPIC_API_KEY:$('#k1').value, ELEVENLABS_API_KEY:$('#k2').value, ELEVENLABS_VOICE_ID:$('#k3').value, GOOGLE_CLIENT_ID:$('#k4').value, GOOGLE_CLIENT_SECRET:$('#k5').value, GITHUB_TOKEN:$('#k6').value})});
+  ['#k1','#k2','#k3','#k4','#k5','#k6'].forEach(i => $(i).value = ''); loadSettings(); refresh();
 }
 async function importeer() {
   const f = $('#imp').files[0]; if (!f) return; $('#impstatus').textContent = 'bezig…';

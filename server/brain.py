@@ -1,4 +1,5 @@
 """Het brein van Jonas: een Claude-gesprek met gereedschap voor je bots."""
+import asyncio
 import json
 import os
 
@@ -9,10 +10,11 @@ from datetime import datetime
 import google
 import memory
 import store
+import zelf
 from hub import BridgeOffline
 
 MODEL = os.environ.get("JONAS_MODEL", "claude-sonnet-5-5")
-MAX_STEPS = 14
+MAX_STEPS = 26
 
 OWNER = os.environ.get("JONAS_OWNER", "Mo")
 
@@ -28,7 +30,15 @@ Regels die niet te onderhandelen zijn:
 - Lees eerst, wijzig daarna. Bij twijfel over geld: stop en vraag.
 - Als de Mac niet bereikbaar is, zeg dat kort en stop.
 - Vragen over agenda, mail, bots of eerdere gesprekken beantwoord je nooit uit je hoofd: gebruik eerst het gereedschap. Zeg eerlijk als je het niet kon controleren. Zeg niet dat je iets hebt gecontroleerd of nagekeken en maak geen opmerkingen over eerdere antwoorden, tenzij {owner} erom vraagt.
-- Tijden noem je altijd in Nederlandse tijd (geen UTC), zoals "half elf" of "10:30".""".format(owner=OWNER)
+- Tijden noem je altijd in Nederlandse tijd (geen UTC), zoals "half elf" of "10:30".
+
+Jezelf aanpassen: {owner} kan je vragen om iets aan jezelf te veranderen (de pagina, het uiterlijk, hoe je luistert of praat, je regels, je gereedschap). Dat doe je zelf, nooit in de draaiende code maar via de jonas_*-gereedschappen in een werkkopie:
+1. Begrijp wat {owner} wil. Is het onduidelijk, stel één korte vraag.
+2. jonas_start, daarna lezen met jonas_lees en jonas_zoek, dan jonas_wijzig of jonas_nieuw_bestand. Houd de wijziging klein en gericht.
+3. jonas_leg_voor test alles (syntaxis, tests, proefstart) en geeft de diff. Zijn de tests niet goed, repareer het en leg opnieuw voor.
+4. Leg het in gewone gesproken taal voor: wat je veranderd hebt, in twee of drie zinnen, en vraag of je het live mag zetten. Zet het in dezelfde beurt NOOIT live.
+5. Pas als {owner} in zijn volgende bericht ja zegt: jonas_zet_live. Daarna binnen vijf minuten live; zeg dat. Wil hij terug: jonas_terugdraaien.
+Beschermd en niet door jou te wijzigen: de vangrails van de bots (bridge), de uitrol (deploy) en de zelf-aanpassing zelf. Meld het als een wens daar iets aan zou vragen.""".format(owner=OWNER)
 
 TOOLS = [
     {"name": "overzicht", "description": "Status van alle bots (BotDesk) en de lijst van bekende bots.",
@@ -63,6 +73,26 @@ TOOLS = [
      "input_schema": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}},
     {"name": "agenda", "description": "Afspraken uit Mo's agenda tussen twee tijdstippen (RFC3339, bijv. 2026-12-02T00:00:00+01:00).",
      "input_schema": {"type": "object", "properties": {"van": {"type": "string"}, "tot": {"type": "string"}}, "required": ["van", "tot"]}},
+    {"name": "jonas_status", "description": "Status van zelf-aanpassing: draaiende versie, lopend voorstel, of de GitHub-sleutel is ingesteld.",
+     "input_schema": {"type": "object", "properties": {}}},
+    {"name": "jonas_start", "description": "Begin een wijziging aan Jonas zelf: maakt een verse werkkopie op een eigen tak. Altijd eerst.",
+     "input_schema": {"type": "object", "properties": {"naam": {"type": "string", "description": "korte naam van de wijziging"}}, "required": ["naam"]}},
+    {"name": "jonas_lees", "description": "Lees een bestand (met regelnummers) of lijst een map van Jonas' eigen code, bijv. server/static/index.html.",
+     "input_schema": {"type": "object", "properties": {"pad": {"type": "string"}, "vanaf": {"type": "integer"}, "aantal": {"type": "integer"}}, "required": ["pad"]}},
+    {"name": "jonas_zoek", "description": "Zoek een letterlijke tekst in Jonas' eigen code.",
+     "input_schema": {"type": "object", "properties": {"tekst": {"type": "string"}}, "required": ["tekst"]}},
+    {"name": "jonas_wijzig", "description": "Vervang in Jonas' eigen code een stuk tekst door een ander (oud moet precies 1x voorkomen).",
+     "input_schema": {"type": "object", "properties": {"pad": {"type": "string"}, "oud": {"type": "string"}, "nieuw": {"type": "string"}}, "required": ["pad", "oud", "nieuw"]}},
+    {"name": "jonas_nieuw_bestand", "description": "Maak een nieuw bestand in Jonas' eigen code.",
+     "input_schema": {"type": "object", "properties": {"pad": {"type": "string"}, "inhoud": {"type": "string"}}, "required": ["pad", "inhoud"]}},
+    {"name": "jonas_test", "description": "Test de huidige wijziging (syntaxis, unit-tests, proefstart van de server) zonder iets vast te leggen.",
+     "input_schema": {"type": "object", "properties": {}}},
+    {"name": "jonas_leg_voor", "description": "Leg de wijziging vast, test hem en geef de diff. Daarna vraag je Mo om toestemming. Nooit in dezelfde beurt live zetten.",
+     "input_schema": {"type": "object", "properties": {"omschrijving": {"type": "string"}}, "required": ["omschrijving"]}},
+    {"name": "jonas_zet_live", "description": "Zet de voorgelegde wijziging live. Lukt alleen als Mo in zijn laatste bericht uitdrukkelijk ja zei op een eerder voorgelegd voorstel.",
+     "input_schema": {"type": "object", "properties": {"sha": {"type": "string", "description": "de sha uit jonas_leg_voor"}}, "required": ["sha"]}},
+    {"name": "jonas_terugdraaien", "description": "Draai de laatste wijziging van Jonas aan zichzelf terug. Alleen op uitdrukkelijk verzoek van Mo.",
+     "input_schema": {"type": "object", "properties": {}}},
     {"name": "noodstop_alles", "description": "Stop alle bots direct. Alleen op uitdrukkelijk verzoek van Mo.",
      "input_schema": {"type": "object", "properties": {}}},
 ]
@@ -98,7 +128,9 @@ def trim(value, limit=12000) -> str:
 
 async def run_tool(hub, name: str, args: dict, creds=lambda: ("", "")):
     try:
-        if name in LOCAL:
+        if name in zelf.FUNCS:
+            result = await asyncio.to_thread(zelf.FUNCS[name], args)
+        elif name in LOCAL:
             result = await run_local(name, args, creds)
         else:
             result = await hub.call(ROUTES[name], **args)
@@ -146,6 +178,7 @@ async def beurt(client, hub, history: list, user_text: str, emit, creds=lambda: 
     De tussenstappen (gereedschapsaanroepen, denkblokken) blijven binnen de beurt: zo kan een
     afgebroken of mislukte beurt nooit een kapotte geschiedenis achterlaten en blijft er geen
     denkblok over dat niet meer bij zijn gereedschapsaanroep past."""
+    zelf.zet_beurt(user_text)
     history[:] = _alleen_tekst(history)
     local = list(history) + [{"role": "user", "content": user_text}]
     antwoord = "Ik ben na te veel stappen gestopt. Zeg het als ik verder moet."
