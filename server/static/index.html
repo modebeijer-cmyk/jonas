@@ -153,7 +153,7 @@ function ontgrendel() {
   try { if ('speechSynthesis' in window) speechSynthesis.speak(new SpeechSynthesisUtterance('')); } catch (e) {}
 }
 ['touchend', 'click', 'pointerup'].forEach(ev => document.addEventListener(ev, ontgrendel, {passive: true}));
-const GESPREK_MS = 25000; // na een antwoord hoef je 25 seconden niet opnieuw "Jonas" te zeggen
+const GESPREK_MS = 90000; // zodra het gesprek open is, praat je vrij door; na anderhalve minuut stilte sluit het
 function gesprekOpen() { gesprekTot = Date.now() + GESPREK_MS; }
 let sluitNa = false, env = [], spraakId = 0;   // spraakId: elke onderbreking maakt lopende (nog ladende) spraak ongeldig
 let spreekStart = 0;
@@ -219,6 +219,9 @@ const AFSLUITERS = /\b(bedankt|dankjewel|dank je wel|dat was het|dat is alles|la
 const KORT_STOP = /^(klaar|ok(é|ay)? klaar|dank(e)?|dankuwel)[.!\s]*$/i;
 const STILTE = /^(stop( even)?|even stoppen|wacht( even| effe)?|stil|ho|hou op|genoeg|sorry|nee stop|ok(é|ay)? stop)[.!?\s]*(mo)?[.!?\s]*$/i;   // alleen zwijgen en luisteren, geen antwoord
 const RUIS = /^(hm+|uh+|eh+|ah+|oh+|mm+|ja+|nee|ok(é|ay)?)[.!?\s]*$/i;   // losse geluidjes zijn geen opdracht
+// Een zin die hier op eindigt is nog niet af: Jonas wacht dan nog even op het vervolg.
+const ONAF = /\b(en|maar|dus|want|dan|om|te|van|voor|met|zodat|als|of|bij|naar|over|in|op|door|zoals|die|dat|ook|nog|even|eens)[\s,]*$/i;
+let hangend = null;
 const HALLU = /(ondertitel|amara\.org|bedankt voor het (kijken|luisteren)|tot de volgende keer|abonneer|subscribe|thanks for watching)/i;   // spraakherkenning verzint die zinnen bij ruis
 const LABELS = {uit: 'Luisteren staat uit', wacht: 'Zeg "Jonas" om te beginnen', luistert: 'Ik luister', denkt: 'Even denken…', spreekt: ''};
 function toestand() {
@@ -391,13 +394,26 @@ Oor.onUiting = async (wav, sec) => {
   }
   if (RUIS.test(cmd) && !metNaam) return;
   window.__tUiting = tUiting;
+  // Praat je in stukjes ("kijk eens naar de Solana-bot… en dan"), dan wachten we even of er nog een stuk komt.
+  if (hangend) { clearTimeout(hangend.timer); cmd = hangend.cmd + ' ' + cmd; hangend = null; }
+  if (ONAF.test(cmd) && cmd.split(/\s+/).length < 40) {
+    hangend = {cmd, timer: setTimeout(() => { const c = hangend.cmd; hangend = null; stuur(c); }, 1400)};
+    $('#gehoord').textContent = 'gehoord: ' + cmd + ' …';
+    gesprekOpen(); return;
+  }
   stuur(cmd);
 };
 function stopPraten() { spraakId++; Oor.stopSpel(); audio.pause(); try { window.speechSynthesis && speechSynthesis.cancel(); } catch (e) {} spreekt = false; Oor.spreekt = false; sluitNa = false; env = []; }
 // Je praat dwars door Jonas heen: hij zwijgt en luistert (zoals Siri bij onderbreken).
 Oor.onBarge = () => { stopPraten(); gesprekOpen(); toestand(); };
 // Vangnet: een tik op de bol (of Escape) stopt Jonas meteen.
-document.body.addEventListener('click', e => { if (e.target.closest('button, input, textarea, aside, summary, #start')) return; if (spreekt || Oor.speelt() || !audio.paused) { stopPraten(); gesprekOpen(); toestand(); } });
+document.body.addEventListener('click', e => {
+  if (e.target.closest('button, input, textarea, aside, summary, #start, a')) return;
+  if (spreekt || Oor.speelt() || !audio.paused) { stopPraten(); gesprekOpen(); toestand(); return; }
+  if (!listening) { zetLuisteren(true); return; }
+  // Tik = beginnen zonder "Jonas" te zeggen, net als de knop op een telefoon.
+  gesprekOpen(); zetAntwoord('Ik luister…'); toestand(); if (vast['Ja, Mo?']) standaardZin('Ja, Mo?'); else Oor.ding(false);
+});
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { stopPraten(); toestand(); } });
 Oor.onFout = t => { $('#gehoord').textContent = t; };
 

@@ -40,9 +40,9 @@ class GeenCacheStatic(StaticFiles):
 
 app.mount("/static", GeenCacheStatic(directory=str(Path(__file__).parent / "static")), name="static")
 hub = Hub()
-SPRAAK_HINT = ("\n\n(Dit wordt hardop uitgesproken door een telefoon. Antwoord als een assistent in gesproken Nederlands: "
-               "maximaal drie korte zinnen, geen opsommingen, geen kopjes, geen opmaak, geen tabellen. Noem eerst het belangrijkste. "
-               "Is er veel te vertellen, geef dan alleen de kern en vraag of Mo meer wil horen. Een uitgevoerde actie bevestig je in één zin.)")
+SPRAAK_HINT = ("\n\n(Dit wordt hardop uitgesproken. Antwoord in gesproken Nederlands: één of twee korte zinnen, geen opsommingen, "
+               "geen kopjes, geen opmaak, geen webadressen. Noem eerst het belangrijkste. Is er meer te vertellen, zet het dan in een "
+               "rapport en spreek de kern uit. Duurt het werk even, zeg dan eerst één korte zin en ga daarna aan de slag.)")
 histories: dict[str, list] = {}
 
 

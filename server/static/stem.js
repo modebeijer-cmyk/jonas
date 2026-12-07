@@ -8,10 +8,10 @@
 (() => {
   const CFG = {
     PREROLL_MS: 650,        // zoveel geluid van vóór het spreken wordt meegenomen
-    MIN_SPRAAK_MS: 240,     // korter dan dit is een klik of kuch, geen uiting
+    MIN_SPRAAK_MS: 320,     // korter dan dit is een klik of kuch, geen uiting
     MAX_UITING_MS: 14000,   // harde bovengrens per uiting
-    STIL_WACHT_MS: 1000,     // stilte die een uiting afsluit zolang je Jonas nog moet wekken
-    STIL_GESPREK_MS: 1300,  // in een lopend gesprek mag je langer nadenken tussen zinnen
+    STIL_WACHT_MS: 950,     // stilte die een uiting afsluit zolang je Jonas nog moet wekken
+    STIL_GESPREK_MS: 1250,  // in een lopend gesprek mag je langer nadenken tussen zinnen
     DREMPEL_MIN: 0.013,     // ondergrens voor "dit is spraak"
     DREMPEL_FACTOR: 2.6,    // spraak moet zoveel keer boven de achtergrondruis uitkomen
     BARGE_MS: 300,          // zo lang moet je boven Jonas' eigen geluid uitkomen om hem te onderbreken

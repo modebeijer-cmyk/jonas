@@ -9,6 +9,7 @@ import json
 import os
 import re
 import shutil
+import sys
 import time
 import uuid
 from pathlib import Path
@@ -78,7 +79,8 @@ def _uitvoeren(cmd: list, timeout: int, cwd: Path) -> dict:
     t0 = time.time()
     try:
         r = __import__("subprocess").run(cmd, capture_output=True, text=True, timeout=timeout, cwd=str(cwd),
-                                         env={**os.environ, "HOME": str(cwd), "JONAS_WERKPLAATS": "1"})
+                                         env={**os.environ, "HOME": str(cwd), "JONAS_WERKPLAATS": "1",
+                                              "PYTHONPATH": str(cwd), "PATH": os.environ.get("PATH", "/usr/bin:/bin") + ":" + str(Path(sys.executable).parent)})
     except Exception as e:  # noqa: BLE001 (ook TimeoutExpired)
         return {"fout": f"{type(e).__name__}: {str(e)[:300]}", "seconden": round(time.time() - t0, 1)}
     return {"code": r.returncode, "uit": (r.stdout or "")[-MAX_UIT:], "fouten": (r.stderr or "")[-3000:],
@@ -104,7 +106,7 @@ def python_uit(args: dict) -> dict:
     p = _veilig(naam)
     p.write_text(code, encoding="utf-8")
     try:
-        return _uitvoeren(["python3", naam], min(int(args.get("seconden", 120)), MAX_SECONDEN), _map())
+        return _uitvoeren([sys.executable, naam], min(int(args.get("seconden", 120)), MAX_SECONDEN), _map())
     finally:
         p.unlink(missing_ok=True)
 
@@ -114,7 +116,10 @@ def installeer(args: dict) -> dict:
     pakket = str(args["pakket"]).strip()
     if not re.fullmatch(r"[A-Za-z0-9_.\-\[\]=<>]{1,60}", pakket):
         return {"fout": "Die pakketnaam ziet er niet goed uit."}
-    return _uitvoeren(["pip3", "install", "--user", "--quiet", pakket], 240, _map())
+    r = _uitvoeren([sys.executable, "-m", "pip", "install", "--quiet", pakket], 240, _map())
+    if r.get("code"):   # staat de omgeving het niet toe, dan naast de omgeving installeren
+        r = _uitvoeren([sys.executable, "-m", "pip", "install", "--quiet", "--user", pakket], 240, _map())
+    return r
 
 
 # ---------- rapporten: lange uitkomsten die niet voor te lezen zijn ----------
