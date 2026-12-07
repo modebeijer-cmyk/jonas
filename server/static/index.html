@@ -27,6 +27,7 @@
   #orbwrap { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; padding:8px 0; user-select:none; min-height:0; }
   #bol { width:min(92vw, 540px); aspect-ratio:1/0.96; display:block; }
   #orbtxt { color:#c9b8e8; font-size:14px; min-height:20px; letter-spacing:.04em; }
+  #antwoord { color:#f1e6ff; font-size:17px; line-height:1.4; max-width:min(90vw,520px); text-align:center; min-height:24px; max-height:9.5em; overflow:auto; padding:0 8px; }
   #gehoord { color:#8f7fb0; font-size:12px; min-height:16px; max-width:90%; text-align:center; }
   body:not(.chat) #log, body:not(.chat) #f { display:none; }
   body.chat #orbwrap { flex:none; }
@@ -53,7 +54,7 @@
 </style>
 </head>
 <body data-st="uit">
-<div id="start"><div class="o"></div><div>Tik één keer om Jonas te laten luisteren</div></div>
+<div id="start"><div class="o"></div><div id="starttxt">Tik één keer om Jonas te laten luisteren</div></div>
 <header>
   <h1>JONAS</h1><span id="dot" class="dot"></span><span id="bridge" style="color:var(--dim);font-size:13px">Mac: controleren…</span>
   <span class="sp"></span>
@@ -64,7 +65,7 @@
 </header>
 <main>
   <section id="chat">
-    <div id="orbwrap"><canvas id="bol"></canvas><div id="orbtxt"></div><div id="gehoord"></div></div>
+    <div id="orbwrap"><canvas id="bol"></canvas><div id="orbtxt"></div><div id="antwoord"></div><div id="gehoord"></div></div>
     <div id="log"><div class="m jonas">Goedemiddag, Mo. Waarmee kan ik helpen?</div></div>
     <form id="f"><input id="t" type="text" placeholder="Zeg of typ iets tegen Jonas…" autocomplete="off"><button>Stuur</button></form>
   </section>
@@ -128,7 +129,7 @@ let audio = new Audio(), audioOntgrendeld = false, wachtendAudio = null, spreekt
 audio.setAttribute('playsinline', ''); audio.preload = 'auto';
 function ontgrendel() {
   try { Oor.ontgrendel(); } catch (e) {}
-  if (wachtendAudio) { const w = wachtendAudio; wachtendAudio = null; audio.src = w.url; audio.play().then(() => { $('#gehoord').textContent = ''; }).catch(() => { wachtendAudio = w; }); return; }
+  if (wachtendAudio) { const w = wachtendAudio; wachtendAudio = null; audio.src = w.url; audio.play().then(() => { $('#gehoord').textContent = ''; $('#start').style.display = 'none'; }).catch(() => { wachtendAudio = w; }); return; }
   if (audioOntgrendeld) return;
   try { audio.src = SILENT; audio.play().then(() => { audioOntgrendeld = true; }).catch(() => {}); } catch (e) {}
   try { if ('speechSynthesis' in window) speechSynthesis.speak(new SpeechSynthesisUtterance('')); } catch (e) {}
@@ -151,12 +152,13 @@ async function omhullende(buf) {
   } catch (e) { return []; }
 }
 async function speak(text, sluit) {
+  if (text.length > 600) { const k = text.slice(0, 600), i = Math.max(k.lastIndexOf('. '), k.lastIndexOf('! '), k.lastIndexOf('? ')); text = i > 200 ? k.slice(0, i + 1) : k; }
   spreekt = true; Oor.spreekt = true; spreekStart = Date.now(); sluitNa = !!sluit; env = [];
   try {
     const r = await fetch('/api/tts', {method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({text})});
     if (r.ok) { const buf = await r.arrayBuffer(); await afspelen(buf); return; }
-    add('tool', '· stem gaf een fout (' + r.status + ')');
-  } catch (e) { add('tool', '· stem kon niet afspelen: ' + (e.message || e)); }
+    $('#gehoord').textContent = 'stem gaf een fout (' + r.status + ')'; add('tool', '· stem gaf een fout (' + r.status + ')');
+  } catch (e) { $('#gehoord').textContent = 'stem kon niet afspelen: ' + (e.message || e); add('tool', '· stem kon niet afspelen: ' + (e.message || e)); }
   if ('speechSynthesis' in window) {
     const u = new SpeechSynthesisUtterance(text); u.lang = 'nl-NL';
     u.onend = klaarMetSpreken; u.onerror = klaarMetSpreken; speechSynthesis.speak(u);
@@ -165,12 +167,12 @@ async function speak(text, sluit) {
 // Eerst via de AudioContext van de microfoon (zelfde audiosessie). Lukt dat niet, dan het ontgrendelde audio-element.
 async function afspelen(buf) {
   if (Oor.kanSpelen()) {
-    try { await Oor.speel(buf); klaarMetSpreken(); return; } catch (e) { add('tool', '· afspelen via microfoon-sessie mislukt: ' + (e.message || e)); }
+    try { await Oor.speel(buf); klaarMetSpreken(); return; } catch (e) { $('#gehoord').textContent = 'afspelen mislukt: ' + (e.message || e); add('tool', '· afspelen via microfoon-sessie mislukt: ' + (e.message || e)); }
   }
   const url = URL.createObjectURL(new Blob([buf], {type: 'audio/mpeg'}));
   env = await omhullende(buf); audio.src = url;
   await new Promise((res, rej) => { audio.onended = res; audio.onerror = () => rej(new Error('afspelen mislukt'));
-    audio.play().catch(err => { if (err && err.name === 'NotAllowedError') { wachtendAudio = {url}; $('#gehoord').textContent = 'Tik op het scherm om Jonas te horen'; } else rej(err); }); });
+    audio.play().catch(err => { if (err && err.name === 'NotAllowedError') { wachtendAudio = {url}; toonTik('Tik één keer zodat Jonas kan praten'); } else rej(err); }); });
   klaarMetSpreken();
 }
 
@@ -198,18 +200,36 @@ const LABELS = {uit: 'Luisteren staat uit', wacht: 'Zeg "Jonas" om te beginnen',
 function toestand() {
   // Jonas "praat" maar er klinkt niets (afspelen geblokkeerd of afgebroken): niet blijven wachten, gewoon weer luisteren.
   if (spreekt && !Oor.speelt() && audio.paused && Date.now() - spreekStart > 4000 && !speechSynthesis.speaking) {
-    if (wachtendAudio) { $('#gehoord').textContent = 'Tik op het scherm om Jonas te horen'; }
     klaarMetSpreken();
   }
+  if (bezig && Date.now() - gesprekStart > 100000) bezig = false;
   const st = !listening ? 'uit' : spreekt ? 'spreekt' : (bezig || sttBezig) ? 'denkt' : Date.now() < gesprekTot ? 'luistert' : 'wacht';
   if (document.body.dataset.st !== st) { document.body.dataset.st = st; $('#orbtxt').textContent = LABELS[st]; }
   Oor.gesprek = Date.now() < gesprekTot;
 }
 setInterval(toestand, 200);
+let antwoordWis = 0, gesprekStart = 0;
+function zetAntwoord(t) { $('#antwoord').textContent = t; clearTimeout(antwoordWis); if (t) antwoordWis = setTimeout(() => { if (!spreekt && !bezig) $('#antwoord').textContent = ''; }, 25000); }
+function toonTik(tekst) { $('#starttxt').textContent = tekst; $('#start').style.display = 'flex'; }
+// Gesproken vragen gaan via gewone HTTP (/api/ask): geen websocket die op een telefoon wegvalt, en altijd een zichtbaar antwoord.
 function stuur(cmd) {
   if (bezig) { wachtrij = cmd; add('me', cmd); return; }   // Jonas is nog met de vorige bezig: dit volgt zo
   Oor.stopSpel(); audio.pause(); try { speechSynthesis && speechSynthesis.cancel(); } catch (e) {}
-  add('me', cmd); bezig = true; gesprekOpen(); ws.send(JSON.stringify({text: cmd, spraak: true})); toestand();
+  vraag(cmd);
+}
+async function vraag(cmd) {
+  add('me', cmd); bezig = true; gesprekStart = Date.now(); gesprekOpen(); zetAntwoord('…'); toestand();
+  let antwoord;
+  const stop = new AbortController(), to = setTimeout(() => stop.abort(), 90000);
+  try {
+    const r = await fetch('/api/ask', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({text: cmd}), signal: stop.signal});
+    const j = await r.json().catch(() => ({}));
+    antwoord = r.ok ? (j.antwoord || '(geen antwoord)') : 'Fout ' + r.status + (j.detail ? ': ' + j.detail : '');
+  } catch (e) { antwoord = e.name === 'AbortError' ? 'Dat duurde te lang.' : 'Ik kan de server niet bereiken.'; }
+  clearTimeout(to); bezig = false;
+  add('jonas', antwoord); zetAntwoord(antwoord); toestand();
+  await speak(antwoord);
+  if (wachtrij) { const w = wachtrij; wachtrij = null; vraag(w); }
 }
 const vast = {};   // korte standaardzinnen, vooraf opgehaald zodat ze direct klinken
 async function standaardZin(tekst, sluit) {
@@ -235,11 +255,12 @@ Oor.onUiting = async (wav, sec) => {
   $('#gehoord').textContent = 'gehoord: ' + tekst;
   const metNaam = new RegExp(WAKE.source, 'i').test(tekst);
   const inGesprek = Date.now() < gesprekTot || spreekt;
-  if (!metNaam && !inGesprek) return;                       // niet voor Jonas bedoeld
+  if (!metNaam && !inGesprek) { $('#gehoord').textContent = 'gehoord: ' + tekst + '  (zeg eerst “Jonas”)'; return; }   // niet voor Jonas bedoeld
+  Oor.ding(false);
   let cmd = tekst.replace(WAKE, ' ').replace(/^[\s,.:!?\-–]+|[\s,.:!?\-–]+$/g, '').replace(/^(h[eéè]+y?)\s*$/i, '');
-  if (!cmd) { if (!metNaam) return; add('jonas', 'Ja, Mo?'); gesprekOpen(); standaardZin('Ja, Mo?'); return; }
+  if (!cmd) { if (!metNaam) return; add('jonas', 'Ja, Mo?'); zetAntwoord('Ja, Mo?'); gesprekOpen(); standaardZin('Ja, Mo?'); return; }
   if ((cmd.split(/\s+/).length <= 8 && AFSLUITERS.test(cmd)) || KORT_STOP.test(cmd)) {
-    gesprekTot = 0; bezig = false; wachtrij = null; Oor.stopSpel(); audio.pause(); add('jonas', 'Graag gedaan, Mo.'); standaardZin('Graag gedaan, Mo.', true); return;
+    gesprekTot = 0; bezig = false; wachtrij = null; Oor.stopSpel(); audio.pause(); add('jonas', 'Graag gedaan, Mo.'); zetAntwoord('Graag gedaan, Mo.'); standaardZin('Graag gedaan, Mo.', true); return;
   }
   if (RUIS.test(cmd) && !metNaam) return;
   stuur(cmd);
@@ -253,6 +274,7 @@ async function zetLuisteren(aan) {
   if (aan) {
     try { await Oor.start(); $('#start').style.display = 'none'; $('#gehoord').textContent = 'microfoon aan';
       if (!vast['Ja, Mo?']) { haalVast('Ja, Mo?'); haalVast('Graag gedaan, Mo.'); }
+      Oor.ding(true);
       try { if (navigator.wakeLock) wl = await navigator.wakeLock.request('screen'); } catch (e) {}
     } catch (e) { listening = false; $('#start').style.display = 'flex'; $('#gehoord').textContent = 'mic-fout: ' + (e.name || e.message); }
   } else { Oor.stop(); if (wl) { wl.release(); wl = null; } }

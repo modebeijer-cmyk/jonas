@@ -127,7 +127,7 @@
     t.onended = () => { if (Oor.actief) herstart(); };
     t.onmute = () => {}; t.onunmute = () => { if (Oor.actief) ctx.resume().catch(() => {}); };
     ctx.onstatechange = () => { if (Oor.actief && ctx.state !== 'running') ctx.resume().catch(() => {}); };
-    await ctx.resume();
+    await Promise.race([ctx.resume(), new Promise(r => setTimeout(r, 1500))]);   // zonder tik blijft resume() op iOS soms hangen
     Oor.laatsteFrame = performance.now();
   }
   function sluit() {
@@ -160,6 +160,16 @@
     const d = new Uint8Array(an.fftSize); an.getByteTimeDomainData(d); let s = 0;
     for (let i = 0; i < d.length; i++) { const v = (d[i] - 128) / 128; s += v * v; }
     return Math.min(1, Math.sqrt(s / d.length) * 3.2);
+  };
+  // Korte tik-klank (zoals Siri): direct hoorbaar dat Jonas je gehoord heeft, nog voor het antwoord er is.
+  Oor.ding = function (hoog) {
+    if (!Oor.kanSpelen()) return;
+    try {
+      const o = ctx.createOscillator(), v = ctx.createGain(), t = ctx.currentTime;
+      o.type = 'sine'; o.frequency.setValueAtTime(hoog ? 1175 : 880, t); o.frequency.exponentialRampToValueAtTime(hoog ? 1568 : 1175, t + 0.09);
+      v.gain.setValueAtTime(0.0001, t); v.gain.exponentialRampToValueAtTime(0.18, t + 0.015); v.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
+      o.connect(v); v.connect(ctx.destination); o.start(t); o.stop(t + 0.25);
+    } catch (e) {}
   };
   Oor.ontgrendel = () => { try { ctx && ctx.resume(); } catch (e) {} };
 
