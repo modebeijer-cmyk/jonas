@@ -38,6 +38,9 @@ class GeenCacheStatic(StaticFiles):
 
 app.mount("/static", GeenCacheStatic(directory=str(Path(__file__).parent / "static")), name="static")
 hub = Hub()
+SPRAAK_HINT = ("\n\n(Dit wordt hardop uitgesproken door een telefoon. Antwoord als een assistent in gesproken Nederlands: "
+               "maximaal drie korte zinnen, geen opsommingen, geen kopjes, geen opmaak, geen tabellen. Noem eerst het belangrijkste. "
+               "Is er veel te vertellen, geef dan alleen de kern en vraag of Mo meer wil horen. Een uitgevoerde actie bevestig je in één zin.)")
 histories: dict[str, list] = {}
 
 
@@ -328,7 +331,7 @@ async def ask(request: Request):
         return None
 
     prompt = text if onderwerp == "siri" else f"[Onderwerp: {onderwerp}] {text}"
-    prompt += "\n\n(Dit wordt hardop uitgesproken: antwoord in korte, gesproken zinnen zonder opmaak.)"
+    prompt += SPRAAK_HINT
     try:
         answer = await brain.beurt(client(), hub, history, prompt, stil, google_creds)
     except HTTPException as e:
@@ -375,7 +378,7 @@ async def chat_ws(ws: WebSocket):
                 continue
             prompt = text
             if msg.get("spraak"):
-                prompt += "\n\n(Dit wordt hardop uitgesproken: antwoord in korte, gesproken zinnen zonder opmaak.)"
+                prompt += SPRAAK_HINT
             try:
                 answer = await brain.beurt(client(), hub, history, prompt, emit, google_creds)
             except HTTPException as e:

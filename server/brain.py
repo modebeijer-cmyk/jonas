@@ -3,6 +3,8 @@ import json
 import os
 
 import time
+from zoneinfo import ZoneInfo
+from datetime import datetime
 
 import google
 import memory
@@ -24,7 +26,9 @@ Regels die niet te onderhandelen zijn:
 - Maak vóór een codewijziging eerst duidelijk wat je verandert. Elke wijziging krijgt een backup, noem het backup-id in je antwoord zodat {owner} kan terugdraaien.
 - Sleutels en .env-bestanden zijn afgeschermd. Vraag er niet naar.
 - Lees eerst, wijzig daarna. Bij twijfel over geld: stop en vraag.
-- Als de Mac niet bereikbaar is, zeg dat kort en stop.""".format(owner=OWNER)
+- Als de Mac niet bereikbaar is, zeg dat kort en stop.
+- Vragen over agenda, mail, bots of eerdere gesprekken beantwoord je nooit uit je hoofd: gebruik eerst het gereedschap. Zeg eerlijk als je het niet kon controleren. Maak geen opmerkingen over eerdere antwoorden tenzij {owner} erom vraagt.
+- Tijden noem je altijd in Nederlandse tijd (geen UTC), zoals "half elf" of "10:30".""".format(owner=OWNER)
 
 TOOLS = [
     {"name": "overzicht", "description": "Status van alle bots (BotDesk) en de lijst van bekende bots.",
@@ -106,6 +110,16 @@ async def run_tool(hub, name: str, args: dict, creds=lambda: ("", "")):
     return result
 
 
+DAGEN = ["maandag", "dinsdag", "woensdag", "donderdag", "vrijdag", "zaterdag", "zondag"]
+MAANDEN = ["januari", "februari", "maart", "april", "mei", "juni", "juli", "augustus", "september", "oktober", "november", "december"]
+
+
+def nu_tekst() -> str:
+    """De datum en tijd in Nederland, ongeacht de tijdzone van de server (die staat op UTC)."""
+    n = datetime.now(ZoneInfo("Europe/Amsterdam"))
+    return f"\n\nVandaag is het {DAGEN[n.weekday()]} {n.day} {MAANDEN[n.month - 1]} {n.year}, {n:%H:%M} (Nederlandse tijd)."
+
+
 MAX_HISTORIE = 24  # berichten (alleen tekst) die van beurt naar beurt worden meegenomen
 
 
@@ -136,7 +150,7 @@ async def beurt(client, hub, history: list, user_text: str, emit, creds=lambda: 
     local = list(history) + [{"role": "user", "content": user_text}]
     antwoord = "Ik ben na te veel stappen gestopt. Zeg het als ik verder moet."
     for _ in range(MAX_STEPS):
-        resp = await client.messages.create(model=MODEL, max_tokens=2048, system=SYSTEM + time.strftime("\n\nVandaag is het %A %d %B %Y, %H:%M (Nederlandse tijd)."), tools=TOOLS, messages=local)
+        resp = await client.messages.create(model=MODEL, max_tokens=2048, system=SYSTEM + nu_tekst(), tools=TOOLS, messages=local)
         store.add_usage(MODEL, resp.usage.input_tokens, resp.usage.output_tokens)
         local.append({"role": "assistant", "content": resp.content})
         if resp.stop_reason != "tool_use":

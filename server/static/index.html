@@ -220,14 +220,17 @@ function stuur(cmd) {
 }
 async function vraag(cmd) {
   add('me', cmd); bezig = true; gesprekStart = Date.now(); gesprekOpen(); zetAntwoord('…'); toestand();
-  let antwoord;
+  let antwoord, filler = null;
   const stop = new AbortController(), to = setTimeout(() => stop.abort(), 90000);
+  // Duurt het even (gereedschap gebruiken), dan zegt Jonas dat, zoals Siri "een momentje" zegt.
+  const fl = setTimeout(() => { if (bezig && !spreekt && vast['Even kijken, Mo.']) filler = standaardZin('Even kijken, Mo.'); }, 2800);
   try {
     const r = await fetch('/api/ask', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({text: cmd}), signal: stop.signal});
     const j = await r.json().catch(() => ({}));
     antwoord = r.ok ? (j.antwoord || '(geen antwoord)') : 'Fout ' + r.status + (j.detail ? ': ' + j.detail : '');
   } catch (e) { antwoord = e.name === 'AbortError' ? 'Dat duurde te lang.' : 'Ik kan de server niet bereiken.'; }
-  clearTimeout(to); bezig = false;
+  clearTimeout(to); clearTimeout(fl); bezig = false;
+  if (filler) { try { await filler; } catch (e) {} }
   add('jonas', antwoord); zetAntwoord(antwoord); toestand();
   await speak(antwoord);
   if (wachtrij) { const w = wachtrij; wachtrij = null; vraag(w); }
@@ -274,7 +277,7 @@ async function zetLuisteren(aan) {
   listening = aan; $('#mic').style.background = aan ? '#17324a' : '';
   if (aan) {
     try { await Oor.start(); $('#start').style.display = 'none'; $('#gehoord').textContent = 'microfoon aan';
-      if (!vast['Ja, Mo?']) { haalVast('Ja, Mo?'); haalVast('Graag gedaan, Mo.'); }
+      if (!vast['Ja, Mo?']) { haalVast('Ja, Mo?'); haalVast('Graag gedaan, Mo.'); haalVast('Even kijken, Mo.'); }
       Oor.ding(true);
       try { if (navigator.wakeLock) wl = await navigator.wakeLock.request('screen'); } catch (e) {}
     } catch (e) { listening = false; $('#start').style.display = 'flex'; $('#gehoord').textContent = 'mic-fout: ' + (e.name || e.message); }
