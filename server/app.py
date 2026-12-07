@@ -15,6 +15,8 @@ from fastapi.staticfiles import StaticFiles
 
 import brain
 import google
+import taken
+import werk
 import memory
 import store
 from hub import BridgeOffline, Hub
@@ -94,6 +96,15 @@ def client():
     if not key:
         raise HTTPException(409, "Er is nog geen Anthropic-sleutel ingesteld (zie Instellingen).")
     return anthropic.AsyncAnthropic(api_key=key)
+
+
+@app.on_event("startup")
+async def _opstarten():
+    taken.configureer(client, hub, google_creds)   # taken krijgen dezelfde toegang als een gewoon gesprek
+    try:
+        werk.opruimen()
+    except Exception:  # noqa: BLE001
+        pass
 
 
 # ---------- pagina's en API ----------
@@ -219,6 +230,7 @@ async def tts(request: Request):
     if not key or not voice:
         raise HTTPException(404, "Stem is nog niet ingesteld")
     text = str((await request.json()).get("text", ""))[:700]
+    t_tts = time.time()
     async with httpx.AsyncClient(timeout=30) as http:
         r = await http.post(
             f"https://api.elevenlabs.io/v1/text-to-speech/{voice}",
@@ -230,11 +242,36 @@ async def tts(request: Request):
     if r.status_code != 200:
         store.log("tts_fout", {"status": r.status_code, "tekst": r.text[:200]})
         raise HTTPException(502, "De stemdienst gaf een fout")
+    store.meet("stem", (time.time() - t_tts) * 1000, {"tekens": len(text)})
     return Response(r.content, media_type="audio/mpeg")
 
 
 STT_MODELLEN = ["scribe_v2", "scribe_v3"]
-STT_TERMEN = ["Jonas", "Janus", "Hé Jonas", "Solana", "DeGiro", "Bitvavo", "Tradovate", "Binance", "Mo"]
+STT_TERMEN = ["Jonas", "Janus", "Solana", "DeGiro", "Bitvavo", "Tradovate", "trench bot", "Phantom", "Autozoeker",
+              "factuurbot", "Mission Control", "BotDesk", "Vandriel Automotive", "Exact Online", "HubSpot", "Hetzner",
+              "Tailscale", "ElevenLabs", "Anthropic", "GitHub", "API-sleutel", "noodstop", "wensenlijst", "Mo"]
+# Wat de spraakherkenning vaak van onze vakwoorden maakt. Links de misser, rechts wat het moet zijn.
+STT_VERBETER = [
+    (r"\b(?:sola\s*na|solan[ao]|so\s*lana|zo\s*lana)\b", "Solana"),
+    (r"\b(?:de\s*giro|degir[oa]|the\s*giro)\b", "DeGiro"),
+    (r"\b(?:trens|trends|trench)\s*(?:bot|bod)\b", "trench bot"),
+    (r"\b(?:bit\s*vavo|bitfavo|bitvaro)\b", "Bitvavo"),
+    (r"\b(?:trade\s*of\s*it|trado\s*vate|tradofate)\b", "Tradovate"),
+    (r"\b(?:auto\s*zoeker)\b", "Autozoeker"),
+    (r"\b(?:bot\s*desk|bodesk)\b", "BotDesk"),
+    (r"\b(?:eleven\s*labs|11\s*labs|elf\s*labs)\b", "ElevenLabs"),
+    (r"\b(?:git\s*hub|github)\b", "GitHub"),
+    (r"\b(?:tail\s*scale)\b", "Tailscale"),
+    (r"\b(?:nood\s*stop)\b", "noodstop"),
+]
+
+
+def verbeter_tekst(tekst: str) -> str:
+    """Vakwoorden rechtzetten. Spraakherkenning maakt er 'sola na' of 'de giro' van; dat kost anders een hele beurt."""
+    import re as _re
+    for patroon, goed in STT_VERBETER:
+        tekst = _re.sub(patroon, goed, tekst, flags=_re.I)
+    return tekst
 stt_teller = {"dag": "", "seconden": 0.0}
 STT_MAX_SECONDEN_PER_DAG = 3 * 3600  # plafond tegen een open microfoon die de hele dag uploadt
 
@@ -247,6 +284,7 @@ async def stt(request: Request):
     key = sec.get("ELEVENLABS_API_KEY")
     if not key:
         raise HTTPException(404, "ElevenLabs-sleutel ontbreekt")
+    t_stt = time.time()
     audio = await request.body()
     if len(audio) < 2000 or len(audio) > 3_000_000:
         raise HTTPException(400, "Audio te kort of te lang")
@@ -281,7 +319,8 @@ async def stt(request: Request):
         store.log("stt_fout", {"status": r.status_code, "tekst": r.text[:300]})
         reden = "geen toegang (zet 'Speech to Text' aan voor de ElevenLabs-sleutel)" if r.status_code in (401, 403) else f"fout {r.status_code}"
         raise HTTPException(502, "Spraakherkenning: " + reden)
-    tekst = str(r.json().get("text", "")).strip()
+    tekst = verbeter_tekst(str(r.json().get("text", "")).strip())
+    store.meet("herkennen", (time.time() - t_stt) * 1000, {"audio_s": round(seconden, 1), "tekens": len(tekst)})
     return {"tekst": tekst, "seconden": round(seconden, 1)}
 
 
@@ -358,6 +397,51 @@ async def noodstop_opheffen(request: Request):
         raise HTTPException(503, str(e))
 
 
+@app.get("/api/meldingen")
+async def meldingen(request: Request):
+    """Wat Jonas te melden heeft (taak klaar, kosten). De pagina haalt dit op en spreekt het uit als het stil is."""
+    need_user(request)
+    return {"meldingen": store.open_meldingen(), "taken": taken.status({})["taken"]}
+
+
+@app.get("/api/rapporten")
+async def rapporten(request: Request):
+    need_user(request)
+    return werk.rapporten()
+
+
+@app.get("/werk/rapport/{naam}")
+async def rapport_pagina(request: Request, naam: str):
+    need_user(request)
+    try:
+        md = werk.rapport_tekst(naam)
+    except Exception:
+        raise HTTPException(404, "Rapport niet gevonden")
+    veilig = md.replace("&", "&amp;").replace("<", "&lt;")
+    html = ("<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
+            "<title>" + naam + "</title><style>body{background:#0d1117;color:#e6edf3;font:16px/1.6 -apple-system,system-ui,sans-serif;"
+            "margin:0;padding:24px 18px 60px;max-width:760px}h1{font-size:22px}pre{white-space:pre-wrap;font:inherit}"
+            "a{color:#7fd4ff}</style><a href='/'>&larr; Jonas</a><pre>" + veilig + "</pre>")
+    return Response(html, media_type="text/html", headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/tijden")
+async def api_tijden(request: Request):
+    need_user(request)
+    return {**store.tijden(float(request.query_params.get("uren", 24))), "laatste": store.laatste_beurten(8), "kosten": store.kosten()}
+
+
+@app.post("/api/meting")
+async def api_meting(request: Request):
+    """De pagina meet wat de server niet ziet: wachten op stilte, en hoe lang tot Jonas' eerste woord klinkt."""
+    need_user(request)
+    b = await request.json()
+    for soort in ("opname", "tot_eerste_woord", "hele_beurt"):
+        if isinstance(b.get(soort), (int, float)) and 0 <= b[soort] < 600000:
+            store.meet(soort, b[soort], {"bron": "pagina"})
+    return {"ok": True}
+
+
 # ---------- websockets ----------
 @app.post("/api/ask")
 async def ask(request: Request):
@@ -375,8 +459,10 @@ async def ask(request: Request):
 
     prompt = text if onderwerp == "siri" else f"[Onderwerp: {onderwerp}] {text}"
     prompt += SPRAAK_HINT
+    beelden = [{"type": str(b.get("type", "image/jpeg")), "data": str(b.get("data", ""))[:8_000_000]}
+               for b in (body.get("beelden") or [])][:4]
     try:
-        answer = await brain.beurt(client(), hub, history, prompt, stil, google_creds)
+        answer = await brain.beurt(client(), hub, history, prompt, stil, google_creds, beelden=beelden)
     except HTTPException as e:
         answer = str(e.detail)
     except Exception as e:  # noqa: BLE001
@@ -399,6 +485,49 @@ async def bridge_ws(ws: WebSocket):
         pass
     finally:
         store.log("bridge", "verbroken")
+
+
+@app.websocket("/ws/praat")
+async def praat_ws(ws: WebSocket):
+    """Een beurt waarbij Jonas per zin antwoordt, zodat hij kan beginnen te praten voordat hij klaar is."""
+    if not user_ok(ws.headers):
+        await ws.close(code=4403)
+        return
+    await ws.accept()
+    sid = ws.query_params.get("sid", "stem")
+    history = histories.setdefault(sid, [])
+    try:
+        while True:
+            msg = json.loads(await ws.receive_text())
+            text = str(msg.get("text", "")).strip()
+            if not text:
+                continue
+            beelden = [{"type": str(b.get("type", "image/jpeg")), "data": str(b.get("data", ""))[:8_000_000]}
+                       for b in (msg.get("beelden") or [])][:4]
+            t0 = time.time()
+
+            async def emit(ev):
+                await ws.send_text(json.dumps(ev))
+
+            async def zin(tekst, nr):
+                await ws.send_text(json.dumps({"soort": "zin", "nr": nr, "tekst": tekst}))
+
+            prompt = text + (SPRAAK_HINT if msg.get("spraak") else "")
+            try:
+                antwoord = await brain.beurt(client(), hub, history, prompt, emit, google_creds, on_zin=zin, beelden=beelden)
+            except HTTPException as e:
+                antwoord = str(e.detail)
+                await zin(antwoord, 1)
+            except Exception as e:  # noqa: BLE001
+                antwoord = f"Er ging iets mis: {str(e)[:300]}"
+                await zin("Er ging iets mis aan mijn kant.", 1)
+            store.log("gesprek", {"mo": text[:300], "jonas": antwoord[:300], "via": "praat"})
+            store.meet("beurt_server", (time.time() - t0) * 1000, {"tekens": len(antwoord)})
+            await emit({"soort": "klaar", "tekst": antwoord})
+    except WebSocketDisconnect:
+        pass
+    except Exception as e:  # noqa: BLE001
+        store.log("praat_fout", str(e)[:300])
 
 
 @app.websocket("/ws/chat")

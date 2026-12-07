@@ -65,6 +65,8 @@
   <span class="sp"></span>
   <button id="mic" type="button" title="Luisteren aan/uit">Mic</button>
   <button id="chatknop" type="button">Chat</button>
+  <button id="beeldknop" type="button" onclick="document.querySelector('#beeldinvoer').click()">Beeld</button>
+  <input id="beeldinvoer" type="file" accept="image/*" multiple style="display:none" onchange="beeldKiezen(this.files); this.value='';">
   <button id="toggle" type="button" onclick="document.querySelector('aside').classList.toggle('show')">Overzicht</button>
   <button class="red" type="button" onclick="noodstop()">Noodstop</button>
 </header>
@@ -87,6 +89,9 @@
         <div style="display:flex;gap:6px;margin-top:6px"><input id="btekst" type="text" placeholder="typ hier (ook wachtwoord)" autocomplete="off" style="font-size:13px"><button type="button" onclick="bTyp(false)">Typ</button><button type="button" onclick="bTyp(true)">Typ + Enter</button></div>
         <div style="margin-top:6px"><button type="button" onclick="bToets('Enter')">Enter</button> <button type="button" onclick="bToets('Tab')">Tab</button> <button type="button" onclick="bToets('Backspace')">Wis</button> <button type="button" onclick="browserPaneel(true)">Sluit</button></div>
       </div></div>
+    <h2>Rapporten</h2><div id="rapporten" class="card"><small>nog geen</small></div>
+    <h2>Taken</h2><div id="takenlijst" class="card"><small>geen lopende taken</small></div>
+    <h2>Tijden en kosten</h2><div id="tijden" class="card"><small>laden…</small></div>
     <h2>Wensenlijst</h2>
     <div class="card"><small id="wensinfo">laden…</small>
       <p><button type="button" onclick="kopieerWensen()">Kopieer voor Claude</button></p></div>
@@ -128,7 +133,7 @@ async function api(path, opt) { const r = await fetch(path, opt); if (!r.ok) thr
 $('#chatknop').onclick = () => { const aan = document.body.classList.toggle('chat'); $('#chatknop').classList.toggle('aan', aan); try { localStorage.setItem('chat', aan ? '1' : ''); } catch (e) {} };
 if (document.body.classList.contains('chat')) $('#chatknop').classList.add('aan');
 // Typen en praten gebruiken hetzelfde gesprek (/api/ask), dus Jonas onthoudt wat je zegt of typt.
-$('#f').onsubmit = e => { e.preventDefault(); const t = $('#t').value.trim(); if (!t) return; $('#t').value = ''; stuur(t, true); };
+$('#f').onsubmit = e => { e.preventDefault(); const t = $('#t').value.trim(); if (!t) return; $('#t').value = ''; window.__tUiting = Date.now(); stuur(t, true); };
 
 // iPhone/Safari speelt geluid alleen af als een tik het element eerder heeft ontgrendeld.
 function stilteWav() {
@@ -179,16 +184,17 @@ async function speak(text, sluit) {
   } else klaarMetSpreken();
 }
 // Eerst via de AudioContext van de microfoon (zelfde audiosessie). Lukt dat niet, dan het ontgrendelde audio-element.
-async function afspelen(buf, id) {
+async function afspelen(buf, id, afronden) {
   const geldig = () => id === undefined || id === spraakId;
+  const af = () => { if (afronden !== false) klaarMetSpreken(); };
   if (Oor.kanSpelen()) {
-    try { await Oor.speel(buf, geldig); if (geldig()) klaarMetSpreken(); return; } catch (e) { $('#gehoord').textContent = 'afspelen mislukt: ' + (e.message || e); add('tool', '· afspelen via microfoon-sessie mislukt: ' + (e.message || e)); }
+    try { await Oor.speel(buf, geldig); if (geldig()) af(); return; } catch (e) { $('#gehoord').textContent = 'afspelen mislukt: ' + (e.message || e); add('tool', '· afspelen via microfoon-sessie mislukt: ' + (e.message || e)); }
   }
   const url = URL.createObjectURL(new Blob([buf], {type: 'audio/mpeg'}));
   env = await omhullende(buf); if (!geldig()) return; audio.src = url;
   await new Promise((res, rej) => { audio.onended = res; audio.onpause = res; audio.onerror = () => rej(new Error('afspelen mislukt'));
     audio.play().catch(err => { if (err && err.name === 'NotAllowedError') { wachtendAudio = {url}; toonTik('Tik één keer zodat Jonas kan praten'); } else rej(err); }); });
-  klaarMetSpreken();
+  af();
 }
 
 // De bol volgt het volume: jouw stem (echte microfoonmeting) en die van Jonas (de echte golfvorm).
@@ -231,33 +237,117 @@ setInterval(toestand, 200);
 let antwoordWis = 0, gesprekStart = 0;
 function zetAntwoord(t) { $('#antwoord').textContent = t; clearTimeout(antwoordWis); if (t) antwoordWis = setTimeout(() => { if (!spreekt && !bezig) $('#antwoord').textContent = ''; }, 25000); }
 function toonTik(tekst) { $('#starttxt').textContent = tekst; $('#start').style.display = 'flex'; }
-// Gesproken vragen gaan via gewone HTTP (/api/ask): geen websocket die op een telefoon wegvalt, en altijd een zichtbaar antwoord.
-function stuur(cmd) {
-  if (bezig) { wachtrij = cmd; add('me', cmd); return; }   // Jonas is nog met de vorige bezig: dit volgt zo
-  stopPraten();
-  vraag(cmd);
-}
-async function vraag(cmd) {
-  add('me', cmd); bezig = true; gesprekStart = Date.now(); gesprekOpen(); zetAntwoord('…'); toestand();
-  try {
-    let antwoord, filler = null;
-    const stop = new AbortController(), to = setTimeout(() => stop.abort(), 300000);   // aanpassingen aan Jonas zelf kunnen minuten duren
-    // Duurt het even (gereedschap gebruiken), dan zegt Jonas dat, zoals Siri "een momentje" zegt.
-    const fl = setTimeout(() => { if (bezig && !spreekt && vast['Even kijken, Mo.']) filler = standaardZin('Even kijken, Mo.'); }, 2800);
-    const nog = setInterval(() => { if (!bezig) { clearInterval(nog); return; } if (!spreekt && vast['Ik ben er nog mee bezig, Mo.']) standaardZin('Ik ben er nog mee bezig, Mo.'); }, 40000);
+// Een beurt loopt via /ws/praat: Jonas stuurt zijn antwoord zin voor zin, dus hij begint te praten
+// zodra de eerste zin klaar is in plaats van aan het eind. Lukt de verbinding niet, dan via /api/ask.
+let sok = null, sokWacht = null;
+function sokOpen() {
+  if (sok && sok.readyState === 1) return Promise.resolve(sok);
+  if (sokWacht) return sokWacht;
+  sokWacht = new Promise(res => {
     try {
-      const r = await fetch('/api/ask', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({text: cmd}), signal: stop.signal});
-      const j = await r.json().catch(() => ({}));
-      antwoord = r.ok ? (j.antwoord || '(geen antwoord)') : 'Fout ' + r.status + (j.detail ? ': ' + j.detail : '');
-    } catch (e) { antwoord = e.name === 'AbortError' ? 'Dat duurde te lang.' : 'Ik kan de server niet bereiken.'; }
-    clearTimeout(to); clearTimeout(fl); clearInterval(nog); bezig = false;
-    if (filler) { try { await filler; } catch (e) {} }
-    add('jonas', antwoord); zetAntwoord(antwoord); toestand();
-    await speak(antwoord);
+      const s = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws/praat?sid=stem');
+      const to = setTimeout(() => { try { s.close(); } catch (e) {} res(null); }, 4000);
+      s.onopen = () => { clearTimeout(to); sok = s; res(s); };
+      s.onclose = () => { if (sok === s) sok = null; };
+      s.onerror = () => { clearTimeout(to); res(null); };
+      s.onmessage = ev => { try { opZin(JSON.parse(ev.data)); } catch (e) {} };
+    } catch (e) { res(null); }
+  }).finally(() => { sokWacht = null; });
+  return sokWacht;
+}
+let beurt = null;           // de lopende beurt: {id, tUiting, eerste, zinnen:[], klaar}
+let zinRij = Promise.resolve();
+function zegZin(tekst, id) {
+  const halen = fetch('/api/tts', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({text: tekst})})
+    .then(r => r.ok ? r.arrayBuffer() : null).catch(() => null);
+  zinRij = zinRij.then(async () => {
+    if (id !== spraakId) return;
+    const buf = await halen;
+    if (!buf || id !== spraakId) return;
+    if (beurt && !beurt.eerste) { beurt.eerste = Date.now(); meldTijd('tot_eerste_woord', beurt.eerste - beurt.tUiting); }
+    spreekt = true; Oor.spreekt = true; spreekStart = Date.now(); env = [];
+    try { await afspelen(buf, id, false); } catch (e) {}
+  });
+}
+function opZin(ev) {
+  if (!beurt) return;
+  if (ev.soort === 'tool') { add('tool', '· ' + ev.naam); return; }
+  if (ev.soort === 'zin') {
+    beurt.zinnen.push(ev.tekst);
+    if (beurt.regel) beurt.regel.textContent = beurt.zinnen.join(' '); else beurt.regel = add('jonas', ev.tekst);
+    zetAntwoord(beurt.zinnen.join(' '));
+    if (beurt.spraak) zegZin(ev.tekst, beurt.id);
+    return;
+  }
+  if (ev.soort === 'klaar') { beurt.resolve(ev.tekst); }
+}
+function meldTijd(soort, ms) {
+  try { fetch('/api/meting', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({[soort]: Math.round(ms)})}); } catch (e) {}
+}
+function stuur(cmd, getypt) {
+  if (bezig) { wachtrij = cmd; add('me', cmd); return; }
+  stopPraten();
+  vraag(cmd, getypt);
+}
+async function vraag(cmd, getypt) {
+  const tUiting = window.__tUiting || Date.now();
+  window.__tUiting = 0;
+  add('me', cmd); bezig = true; gesprekStart = Date.now(); gesprekOpen(); zetAntwoord('…'); toestand();
+  const beelden = beeldRij.splice(0, beeldRij.length);
+  try {
+    const s = await sokOpen();
+    let antwoord = '';
+    if (s) {
+      const id = ++spraakId;        // deze beurt mag praten; een onderbreking verhoogt spraakId en maakt alles ongeldig
+      let resolve;
+      beurt = {id, tUiting, eerste: 0, zinnen: [], spraak: !getypt, regel: null, resolve: t => resolve(t)};
+      const wacht = new Promise(r => { resolve = r; });
+      const tijd = setTimeout(() => resolve(''), 330000);
+      s.send(JSON.stringify({text: cmd, spraak: !getypt, beelden}));
+      antwoord = await wacht; clearTimeout(tijd);
+      const zinnen = beurt.zinnen.slice(); beurt = null; bezig = false;
+      await zinRij;                 // wachten tot de laatste zin is uitgesproken
+      if (id === spraakId) { if (spreekt) klaarMetSpreken(); }
+      if (!zinnen.length && antwoord) { add('jonas', antwoord); zetAntwoord(antwoord); if (!getypt) await speak(antwoord); }
+      meldTijd('hele_beurt', Date.now() - tUiting);
+    } else {
+      antwoord = await viaHttp(cmd, beelden);
+      add('jonas', antwoord); zetAntwoord(antwoord); toestand();
+      if (!getypt) await speak(antwoord);
+      meldTijd('hele_beurt', Date.now() - tUiting);
+    }
   } catch (e) { add('tool', '· fout: ' + (e.message || e)); }
-  finally { bezig = false; spreekt = false; Oor.spreekt = false; toestand(); }
+  finally { beurt = null; bezig = false; spreekt = false; Oor.spreekt = false; toestand(); }
   if (wachtrij) { const w = wachtrij; wachtrij = null; vraag(w); }
 }
+async function viaHttp(cmd, beelden) {
+  const stop = new AbortController(), to = setTimeout(() => stop.abort(), 300000);
+  try {
+    const r = await fetch('/api/ask', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({text: cmd, beelden}), signal: stop.signal});
+    const j = await r.json().catch(() => ({}));
+    return r.ok ? (j.antwoord || '(geen antwoord)') : 'Fout ' + r.status + (j.detail ? ': ' + j.detail : '');
+  } catch (e) { return e.name === 'AbortError' ? 'Dat duurde te lang.' : 'Ik kan de server niet bereiken.'; }
+  finally { clearTimeout(to); }
+}
+
+// Schermafbeeldingen en foto's: verkleind meesturen met je volgende vraag.
+let beeldRij = [];
+async function beeldKiezen(bestanden) {
+  for (const f of [...bestanden].slice(0, 3)) {
+    try {
+      const bron = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = URL.createObjectURL(f); });
+      const k = Math.min(1, 1280 / Math.max(bron.width, bron.height));
+      const c = document.createElement('canvas'); c.width = Math.round(bron.width * k); c.height = Math.round(bron.height * k);
+      c.getContext('2d').drawImage(bron, 0, 0, c.width, c.height);
+      const data = c.toDataURL('image/jpeg', 0.75).split(',')[1];
+      beeldRij.push({type: 'image/jpeg', data});
+      add('tool', '· beeld toegevoegd (' + c.width + '×' + c.height + ')');
+    } catch (e) { add('tool', '· dat beeld lukte niet'); }
+  }
+  if (beeldRij.length) { $('#gehoord').textContent = beeldRij.length + ' beeld(en) klaar — zeg of typ wat ik ermee moet doen'; }
+}
+document.addEventListener('paste', e => { const f = [...(e.clipboardData || {}).items || []].filter(i => i.type.startsWith('image/')).map(i => i.getAsFile()).filter(Boolean); if (f.length) beeldKiezen(f); });
+
 const vast = {};   // korte standaardzinnen, vooraf opgehaald zodat ze direct klinken
 async function standaardZin(tekst, sluit) {
   const buf = vast[tekst];
@@ -270,6 +360,7 @@ async function haalVast(tekst) { try { const r = await fetch('/api/tts', {method
 
 // Eén afgesloten uiting van jou: naar tekst, dan bepalen of het voor Jonas is.
 Oor.onUiting = async (wav, sec) => {
+  const tUiting = Date.now(); window.__tUiting = tUiting;
   sttBezig++; $('#gehoord').textContent = 'verwerken…';
   let tekst = '';
   try {
@@ -299,6 +390,7 @@ Oor.onUiting = async (wav, sec) => {
     cmd = schoon;
   }
   if (RUIS.test(cmd) && !metNaam) return;
+  window.__tUiting = tUiting;
   stuur(cmd);
 };
 function stopPraten() { spraakId++; Oor.stopSpel(); audio.pause(); try { window.speechSynthesis && speechSynthesis.cancel(); } catch (e) {} spreekt = false; Oor.spreekt = false; sluitNa = false; env = []; }
@@ -371,7 +463,38 @@ async function kopieerWensen() { await wensen(); try { await navigator.clipboard
 async function gstatus() { try { const h = await api('/api/health'); $('#gstatus').textContent = (h.google_gekoppeld ? 'Google gekoppeld' : 'Google nog niet gekoppeld') + ' · ' + h.geheugen_gesprekken + ' gesprekken in het geheugen'; } catch(e){} }
 async function noodstop() { if (!confirm('Alle bots stoppen?')) return; try { const r = await api('/api/noodstop', {method:'POST'}); add('jonas', 'Noodstop uitgevoerd. ' + JSON.stringify(r.resultaat).slice(0,300)); } catch(e) { add('jonas', 'Noodstop mislukt: ' + e.message); } }
 async function opheffen() { try { const r = await api('/api/noodstop/opheffen', {method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({bot:$('#nbot').value.trim(), zin:$('#nzin').value})}); add('jonas', 'Opgeheven: ' + JSON.stringify(r.resultaat)); } catch(e) { add('jonas', e.message); } }
-refresh(); loadSettings(); gstatus(); wensen(); setInterval(refresh, 15000); setInterval(wensen, 60000);
+async function meldingen() {
+  try {
+    const m = await api('/api/meldingen');
+    const lopend = (m.taken || []).filter(t => t.status === 'bezig');
+    $('#takenlijst').innerHTML = lopend.length ? lopend.map(t => `<small>bezig: ${t.titel} (${t.begin})</small><br>`).join('')
+      : '<small>' + ((m.taken || []).length ? 'geen lopende taken' : 'geen taken') + '</small>';
+    for (const x of (m.meldingen || [])) {
+      add('jonas', x.tekst);
+      if (listening && !bezig && !spreekt && !sttBezig && !Oor.stem) { zetAntwoord(x.tekst); const id = ++spraakId; beurt = null; zegZin(x.tekst, id); }
+    }
+    if ((m.meldingen || []).length) rapportenLijst();
+  } catch (e) {}
+}
+async function rapportenLijst() {
+  try {
+    const r = await api('/api/rapporten');
+    $('#rapporten').innerHTML = (r.rapporten || []).length
+      ? r.rapporten.slice(0, 8).map(x => `<small><a href="${x.link}" target="_blank">${x.titel}</a> · ${x.wanneer}</small><br>`).join('')
+      : '<small>nog geen</small>';
+  } catch (e) {}
+}
+async function tijdenKaart() {
+  try {
+    const t = await api('/api/tijden');
+    const naam = {tot_eerste_woord: 'tot eerste woord', hele_beurt: 'hele beurt', herkennen: 'herkennen', denken: 'denken', stem: 'stem', eerste_woord: 'eerste woord model', beurt_server: 'server', opname: 'opname', achtergrondtaak: 'taak'};
+    const regels = (t.stappen || []).filter(s => naam[s.stap]).map(s => `<small>${naam[s.stap]}: ${s.gemiddeld_s}s gemiddeld (${s.aantal}x, langst ${s.langste_s}s)</small>`);
+    regels.push(`<small>kosten deze maand: ongeveer €${(t.kosten && t.kosten.maand_euro || 0).toFixed(2)} · vandaag €${(t.kosten && t.kosten.vandaag_euro || 0).toFixed(2)} (schatting)</small>`);
+    $('#tijden').innerHTML = regels.join('<br>') || '<small>nog niets gemeten</small>';
+  } catch (e) {}
+}
+refresh(); loadSettings(); gstatus(); wensen(); rapportenLijst(); tijdenKaart(); meldingen();
+setInterval(refresh, 15000); setInterval(wensen, 60000); setInterval(meldingen, 8000); setInterval(tijdenKaart, 30000);
 </script>
 </body>
 </html>

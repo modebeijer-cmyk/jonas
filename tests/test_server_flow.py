@@ -171,7 +171,7 @@ def test_geheugen_import_en_zoeken(tmp_path, monkeypatch):
 def test_ask_endpoint_en_pwa(srv, monkeypatch):
     c = TestClient(srv.app)
 
-    async def nep(client, hub, history, text, emit, creds=None):
+    async def nep(client, hub, history, text, emit, creds=None, **kw):
         history.append({"role": "user", "content": text})
         return "Het staat goed."
 
@@ -240,3 +240,85 @@ def test_webzoeken_geweigerd_valt_terug_en_komt_op_wensenlijst(srv):
     asyncio.run(brain.beurt(FakeClient, object(), [], "nog eens?", emit))   # binnen het uur: niet opnieuw proberen
     assert len(seen) == 3 and not any(t.get("name") == "web_search" for t in seen[2])
     brain._zoek_uit_tot = 0.0
+
+
+def test_zinnen_knipt_stromende_tekst():
+    import asyncio as aio
+    import brain
+    uit = []
+
+    async def pak(zin, nr):
+        uit.append((nr, zin))
+
+    async def loop():
+        z = brain.Zinnen(pak)
+        for stuk in ["Ik kijk ", "even, Mo. De bot ", "staat stil!", " Wil je dat ik hem start?"]:
+            await z.voed(stuk)
+        await z.rest()
+
+    aio.run(loop())
+    assert [x[1] for x in uit] == ["Ik kijk even, Mo.", "De bot staat stil!", "Wil je dat ik hem start?"]
+    assert [x[0] for x in uit] == [1, 2, 3]
+
+
+def test_streamende_beurt_geeft_zinnen_door(srv):
+    import brain
+    gezegd = []
+
+    class FakeStroom:
+        def __init__(self, tekst):
+            self.tekst = tekst
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        def __aiter__(self):
+            async def gen():
+                for stuk in self.tekst.split(" "):
+                    yield SimpleNamespace(type="content_block_delta", delta=SimpleNamespace(type="text_delta", text=stuk + " "))
+            return gen()
+
+        async def get_final_message(self):
+            return _msg([SimpleNamespace(type="text", text=self.tekst)], "end_turn")
+
+    class FakeClient:
+        class messages:
+            @staticmethod
+            def stream(**kw):
+                return FakeStroom("Alles draait, Mo. Verder niets te melden.")
+
+            @staticmethod
+            async def create(**kw):
+                raise AssertionError("moet streamen")
+
+    async def emit(e):
+        pass
+
+    async def zin(t, nr):
+        gezegd.append(t)
+
+    out = asyncio.run(brain.beurt(FakeClient, object(), [], "status?", emit, on_zin=zin))
+    assert gezegd == ["Alles draait, Mo.", "Verder niets te melden."]
+    assert out == "Alles draait, Mo. Verder niets te melden."
+
+
+def test_beelden_gaan_als_plaatje_mee(srv):
+    import brain
+    gezien = {}
+
+    class FakeClient:
+        class messages:
+            @staticmethod
+            async def create(**kw):
+                gezien["inhoud"] = kw["messages"][-1]["content"]
+                return _msg([SimpleNamespace(type="text", text="Ik zie een grafiek.")], "end_turn")
+
+    async def emit(e):
+        pass
+
+    asyncio.run(brain.beurt(FakeClient, object(), [], "wat zie je?", emit, beelden=[{"type": "image/jpeg", "data": "QUJD"}]))
+    soorten = [b["type"] for b in gezien["inhoud"]]
+    assert soorten == ["image", "text"]
