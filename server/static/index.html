@@ -123,6 +123,7 @@
 </main>
 <script src="/static/bol.js?v=__VERSIE__"></script>
 <script src="/static/stem.js?v=__VERSIE__"></script>
+<script src="/static/oorlive.js?v=__VERSIE__"></script>
 <script>
 const $ = s => document.querySelector(s);
 const log = $('#log');
@@ -362,15 +363,19 @@ async function standaardZin(tekst, sluit) {
 async function haalVast(tekst) { try { const r = await fetch('/api/tts', {method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({text: tekst})}); if (r.ok) { const buf = await r.arrayBuffer(); vast[tekst] = buf; } } catch (e) {} }
 
 // Eén afgesloten uiting van jou: naar tekst, dan bepalen of het voor Jonas is.
-Oor.onUiting = async (wav, sec) => {
+Oor.onUiting = async (wav, sec, live) => {
   const tUiting = Date.now(); window.__tUiting = tUiting;
   sttBezig++; $('#gehoord').textContent = 'verwerken…';
   let tekst = '';
   try {
-    const r = await fetch('/api/stt', {method: 'POST', headers: {'content-type': 'audio/wav'}, body: wav});
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok) { $('#gehoord').textContent = j.detail || ('spraakherkenning gaf fout ' + r.status); return; }
-    tekst = (j.tekst || '').trim();
+    if (live) { try { tekst = (await live) || ''; } catch (e) { tekst = ''; } }   // live meegeluisterd: tekst is er al
+    if (tekst) { meldTijd('herkennen_live', Date.now() - tUiting); }
+    if (!tekst) {
+      const r = await fetch('/api/stt', {method: 'POST', headers: {'content-type': 'audio/wav'}, body: wav});
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { $('#gehoord').textContent = j.detail || ('spraakherkenning gaf fout ' + r.status); return; }
+      tekst = (j.tekst || '').trim();
+    }
   } catch (e) { $('#gehoord').textContent = 'spraakherkenning onbereikbaar'; return; }
   finally { sttBezig--; }
   if (!tekst) { $('#gehoord').textContent = ''; return; }
@@ -416,16 +421,18 @@ document.body.addEventListener('click', e => {
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { stopPraten(); toestand(); } });
 Oor.onFout = t => { $('#gehoord').textContent = t; };
+if (window.Live) Live.partieel = t => { if (t && !bezig) $('#gehoord').textContent = t + ' …'; };
 
 async function zetLuisteren(aan) {
   listening = aan; $('#mic').classList.toggle('aan', aan);
   if (aan) {
     try { await Oor.start(); $('#start').style.display = 'none'; $('#gehoord').textContent = 'microfoon aan';
       if (!vast['Ja, Mo?']) { haalVast('Ja, Mo?'); haalVast('Graag gedaan, Mo.'); haalVast('Even kijken, Mo.'); haalVast('Ik ben er nog mee bezig, Mo.'); }
+      if (window.Live) Live.aan = true;   // live meeluisteren; lukt dat niet, dan merkt niemand het en gaat het oude pad gewoon door
       Oor.ding(true);
       try { if (navigator.wakeLock) wl = await navigator.wakeLock.request('screen'); } catch (e) {}
     } catch (e) { listening = false; $('#start').style.display = 'flex'; $('#gehoord').textContent = (e.name === 'NotAllowedError' || e.name === 'SecurityError') ? 'Geen toegang tot de microfoon. Zet hem aan in Instellingen > Safari > Microfoon.' : 'mic-fout: ' + (e.name || e.message); }
-  } else { Oor.stop(); if (wl) { wl.release(); wl = null; } }
+  } else { Oor.stop(); if (window.Live) Live.aan = false; if (wl) { wl.release(); wl = null; } }
   toestand();
 }
 $('#mic').onclick = () => zetLuisteren(!listening);

@@ -302,6 +302,26 @@ stt_teller = {"dag": "", "seconden": 0.0}
 STT_MAX_SECONDEN_PER_DAG = 3 * 3600  # plafond tegen een open microfoon die de hele dag uploadt
 
 
+STT_LIVE_MODEL = os.environ.get("JONAS_STT_LIVE", "scribe_v2_realtime")
+
+
+@app.post("/api/stt/token")
+async def stt_token(request: Request):
+    """Kort geldig token zodat de telefoon zelf live kan meeluisteren bij ElevenLabs; de sleutel blijft hier."""
+    need_user(request)
+    key = read_secrets().get("ELEVENLABS_API_KEY")
+    if not key:
+        raise HTTPException(404, "ElevenLabs-sleutel ontbreekt")
+    async with httpx.AsyncClient(timeout=10) as http:
+        r = await http.post("https://api.elevenlabs.io/v1/single-use-token/realtime_scribe",
+                            params={"max_session_duration_seconds": 900}, headers={"xi-api-key": key})
+    if r.status_code != 200:
+        store.log("stt_token_fout", {"status": r.status_code, "tekst": r.text[:200]})
+        raise HTTPException(502, "Live spraakherkenning is niet beschikbaar voor deze sleutel")
+    return {"token": r.json().get("token", ""), "ws": "wss://api.elevenlabs.io/v1/speech-to-text/realtime",
+            "model": STT_LIVE_MODEL, "taal": "nld", "seconden": 900, "termen": STT_TERMEN[:20]}
+
+
 @app.post("/api/stt")
 async def stt(request: Request):
     """Spraak naar tekst voor de luistermodus: de browser stuurt één afgesloten uiting (WAV, 16 kHz mono)."""
@@ -462,7 +482,9 @@ async def api_meting(request: Request):
     """De pagina meet wat de server niet ziet: wachten op stilte, en hoe lang tot Jonas' eerste woord klinkt."""
     need_user(request)
     b = await request.json()
-    for soort in ("opname", "tot_eerste_woord", "hele_beurt"):
+    if b.get("fout"):
+        store.log("pagina_fout", str(b["fout"])[:300])
+    for soort in ("opname", "tot_eerste_woord", "hele_beurt", "herkennen_live"):
         if isinstance(b.get(soort), (int, float)) and 0 <= b[soort] < 600000:
             store.meet(soort, b[soort], {"bron": "pagina"})
     return {"ok": True}

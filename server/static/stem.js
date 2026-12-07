@@ -74,6 +74,7 @@
     }
     // Aan het opnemen
     buf.push(kopie); bufMs += ms;
+    if (window.Live && Live.aan) Live.stuur(kopie, ctx.sampleRate);   // live meesturen: de tekst is er dan vrijwel direct
     if (rms > thr * 0.7) { laatsteStem = nu; if (rms > thr) spraakMs += ms; }   // lage drempel om te blijven opnemen: zachte woordeinden
     Oor.stem = rms > thr; Oor.level = Oor.stem ? Math.min(1, (rms - thr * 0.6) / 0.1) : 0;
     const stilte = nu - laatsteStem, grens = Oor.gesprek ? CFG.STIL_GESPREK_MS : CFG.STIL_WACHT_MS;
@@ -88,26 +89,38 @@
     buf = ring.map(r => r.d); bufMs = ringMs; ring = []; ringMs = 0;
     if (extra) { buf.push(extra); bufMs += extraMs; }
     spraakMs = extraMs; laatsteStem = performance.now(); stemFrames = 0;
+    if (window.Live && Live.aan) Live.begin(buf.slice(), ctx.sampleRate);
   }
   function eind() {
     const delen = buf, lengte = bufMs, spraak = spraakMs; buf = null; bufMs = 0; spraakMs = 0; stemFrames = 0; Oor.stem = false; Oor.level = 0;
+    const live = (window.Live && Live.aan) ? Live.eind() : null;
     if (spraak < CFG.MIN_SPRAAK_MS) return;
     const wav = naarWav(delen, ctx.sampleRate);
-    Oor.onUiting && Oor.onUiting(wav, lengte / 1000);
+    Oor.onUiting && Oor.onUiting(wav, lengte / 1000, live);
   }
 
-  // 16 kHz mono WAV: klein genoeg om snel te uploaden en door elke spraakdienst gelezen.
-  function naarWav(delen, sr) {
+  // 16 kHz mono PCM: wat elke spraakdienst wil, en klein genoeg om live te versturen.
+  function naarPcm16(delen, sr, versterken) {
     let n = 0; delen.forEach(d => n += d.length);
     const x = new Float32Array(n); let o = 0; delen.forEach(d => { x.set(d, o); o += d.length; });
-    let piek = 0; for (let i = 0; i < n; i++) { const a = Math.abs(x[i]); if (a > piek) piek = a; }
-    const versterk = piek > 0.004 ? Math.min(8, 0.85 / piek) : 1;   // zacht gesproken zinnen luider maken voor de spraakherkenning
+    let versterk = 1;
+    if (versterken) {
+      let piek = 0; for (let i = 0; i < n; i++) { const a = Math.abs(x[i]); if (a > piek) piek = a; }
+      versterk = piek > 0.004 ? Math.min(8, 0.85 / piek) : 1;       // zacht gesproken zinnen luider maken voor de herkenning
+    }
     const doel = 16000, ratio = sr / doel, m = Math.floor(n / ratio), pcm = new Int16Array(m);
     for (let i = 0; i < m; i++) {
       const a = Math.floor(i * ratio), b = Math.min(n, Math.floor((i + 1) * ratio)); let s = 0;
       for (let j = a; j < b; j++) s += x[j];
       const v = Math.max(-1, Math.min(1, versterk * s / Math.max(1, b - a))); pcm[i] = v < 0 ? v * 0x8000 : v * 0x7fff;
     }
+    return pcm;
+  }
+  Oor.naarPcm16 = (delen, sr) => naarPcm16(delen, sr, false);
+
+  // 16 kHz mono WAV: klein genoeg om snel te uploaden en door elke spraakdienst gelezen.
+  function naarWav(delen, sr) {
+    const pcm = naarPcm16(delen, sr, true), m = pcm.length, doel = 16000;
     const h = new DataView(new ArrayBuffer(44)), w = (p, t) => [...t].forEach((c, i) => h.setUint8(p + i, c.charCodeAt(0)));
     w(0, 'RIFF'); h.setUint32(4, 36 + m * 2, true); w(8, 'WAVEfmt '); h.setUint32(16, 16, true); h.setUint16(20, 1, true); h.setUint16(22, 1, true);
     h.setUint32(24, doel, true); h.setUint32(28, doel * 2, true); h.setUint16(32, 2, true); h.setUint16(34, 16, true); w(36, 'data'); h.setUint32(40, m * 2, true);
@@ -185,7 +198,7 @@
     if (Oor.actief) return;
     try { await open(); Oor.actief = true; } catch (e) { sluit(); throw e; }
   };
-  Oor.stop = function () { Oor.actief = false; sluit(); };
+  Oor.stop = function () { Oor.actief = false; sluit(); try { window.Live && Live.stop(); } catch (e) {} };
 
   // Waakhond: iOS pauzeert de microfoon bij een gesprek, een melding of het wegzetten van de app.
   setInterval(() => {

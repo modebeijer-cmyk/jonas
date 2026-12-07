@@ -86,6 +86,53 @@ async def tijden():
 
 
 METINGEN = []
+TOKEN_WERKT = True        # zet op False om de terugval naar /api/stt te testen
+LIVE_TEKST = "Jonas, hoe staat de Solana-bot ervoor?"
+LIVE_ONTVANGEN = {"stukken": 0, "commit": False}
+
+
+@app.post("/api/stt/token")
+async def stt_token():
+    if not TOKEN_WERKT:
+        return Response('{"detail":"geen sleutel"}', status_code=404, media_type="application/json")
+    return {"token": "sutkn_test", "ws": "ws://localhost:8099/nep-elevenlabs", "model": "scribe_v2_realtime",
+            "taal": "nld", "seconden": 900, "termen": ["Solana"]}
+
+
+@app.websocket("/nep-elevenlabs")
+async def nep_elevenlabs(ws: WebSocket):
+    """Bootst het protocol van ElevenLabs Scribe realtime na: audio erin, tekst eruit."""
+    await ws.accept()
+    await ws.send_text(json.dumps({"message_type": "session_started", "session_id": "s1",
+                                   "config": {"sample_rate": 16000, "commit_strategy": "manual"}}))
+    while True:
+        try:
+            m = json.loads(await ws.receive_text())
+        except Exception:
+            return
+        if m.get("message_type") != "input_audio_chunk":
+            continue
+        LIVE_ONTVANGEN["stukken"] += 1
+        if not m.get("audio_base_64") and m.get("audio_base_64") != "":
+            await ws.send_text(json.dumps({"message_type": "error", "error": "geen audio"}))
+            continue
+        if m.get("commit"):
+            LIVE_ONTVANGEN["commit"] = True
+            await ws.send_text(json.dumps({"message_type": "committed_transcript", "text": LIVE_TEKST}))
+        else:
+            await ws.send_text(json.dumps({"message_type": "partial_transcript", "text": "Jonas, hoe staat"}))
+
+
+@app.get("/nep-elevenlabs/staat")
+async def nep_staat():
+    return LIVE_ONTVANGEN
+
+
+@app.post("/nep-elevenlabs/uit")
+async def nep_uit():
+    global TOKEN_WERKT
+    TOKEN_WERKT = False
+    return {"ok": True}
 
 
 @app.post("/api/meting")
