@@ -162,6 +162,7 @@ async def leeft():
 
 
 UITROL = Path(os.environ.get("JONAS_UITROL", "/var/lib/jonas/uitrol.json"))
+WORKFLOW = Path(__file__).resolve().parent.parent / ".github" / "workflows" / "jonas-wens.yml"
 
 
 def uitrol_staat() -> dict:
@@ -265,6 +266,8 @@ async def _todo_items() -> list:
     async def github():
         try:
             t = await asyncio.wait_for(asyncio.to_thread(zelf.token_diagnose), 10)
+            if t == "token is geldig" and not await asyncio.wait_for(asyncio.to_thread(zelf.issues_recht), 10):
+                t = "code mag hij wel, issues niet: zet Issues ook op Read and write"
         except Exception as e:  # noqa: BLE001
             t = f"controle mislukte ({type(e).__name__})"
         return ("klaar" if t == "token is geldig" else "open"), t
@@ -282,7 +285,7 @@ async def _todo_items() -> list:
          "staat": el_s, "detail": el_d,
          "url": "https://elevenlabs.io/app/settings/api-keys", "knop": "Open ElevenLabs-sleutels"},
         {"nr": 3, "titel": "GitHub-token",
-         "wat": "Open het token, kies deze repository en zet Contents op 'Read and write'.",
+         "wat": "Open het token, kies deze repository en zet Contents én Issues op 'Read and write'.",
          "staat": gh_s, "detail": gh_d,
          "url": "https://github.com/settings/personal-access-tokens", "knop": "Open GitHub-tokens"},
         {"nr": 4, "titel": "Home Assistant voor de lampen",
@@ -301,6 +304,14 @@ async def _todo_items() -> list:
          "staat": "klaar" if browser.geinstalleerd() else "open",
          "detail": "browser staat klaar" if browser.geinstalleerd() else "browser nog niet geïnstalleerd",
          "doel": "#bpaneel", "knop": "Open het inlogpaneel"},
+        {"nr": 7, "titel": "Claude pakt wensen zelf op",
+         "wat": ("Installeer eenmalig de Claude GitHub-app en zet het geheim ANTHROPIC_API_KEY in de repository "
+                 "(in Claude Code: /install-github-app). Daarna wordt elke wens een issue die Claude als "
+                 "pull request klaarzet."),
+         "staat": "klaar" if (WORKFLOW.exists() and await asyncio.wait_for(asyncio.to_thread(zelf.issues_recht), 10)) else "open",
+         "detail": ("de workflow staat klaar en het token mag bij de issues; of de Claude-app geïnstalleerd is kan ik niet zien"
+                    if WORKFLOW.exists() else "de workflow staat nog niet op de server"),
+         "url": "https://github.com/settings/installations", "knop": "Open GitHub-apps"},
     ]
 
 

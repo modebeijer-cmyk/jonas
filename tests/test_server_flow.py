@@ -330,7 +330,7 @@ def test_todo_lijst_noemt_elk_punt_met_staat(srv, monkeypatch):
     r = c.get("/api/todo")
     assert r.status_code == 200
     d = r.json()
-    assert [p["nr"] for p in d["punten"]] == [1, 2, 3, 4, 5, 6]
+    assert [p["nr"] for p in d["punten"]] == [1, 2, 3, 4, 5, 6, 7]
     assert all(p["staat"] in ("klaar", "open") and p["knop"] and p["detail"] for p in d["punten"])
     assert d["open"] == sum(1 for p in d["punten"] if p["staat"] != "klaar")
     woonplaats = d["punten"][0]

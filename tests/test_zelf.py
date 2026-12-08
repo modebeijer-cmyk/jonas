@@ -167,3 +167,25 @@ def test_wensenlijst_en_lessen(tmp_path, monkeypatch):
     assert store.les_toevoegen("mo wil korte antwoorden")["les"] == "stond er al"
     store.les_vergeten(l["les_nr"])
     assert store.lessen_tekst() == ""
+
+
+def test_wens_wordt_issue_en_meldt_ontbrekend_recht(tmp_path, monkeypatch):
+    """kan_nog_niet zet de wens ook als issue op GitHub; lukt dat niet, dan zegt hij waarom."""
+    import asyncio
+    monkeypatch.setenv("JONAS_DB", str(tmp_path / "j.db"))
+    for m in ("store", "zelf", "brain"):
+        sys.modules.pop(m, None)
+    import brain
+    import store
+    import zelf
+    gemaakt = []
+    monkeypatch.setattr(zelf, "maak_issue", lambda t, b, labels=None: (gemaakt.append((t, b)) or {"nummer": 7, "link": "https://x/7"}))
+    r = asyncio.run(brain.run_local("kan_nog_niet", {"wens": "Lampen dimmen", "reden": "geen koppeling", "nodig": "Home Assistant"}, lambda: ("", "")))
+    assert r["naar_github"] == "https://x/7"
+    assert gemaakt[0][0] == "Jonas kan nog niet: Lampen dimmen" and "@claude" in gemaakt[0][1]
+    assert store.wensen()[0]["wens"] == "Lampen dimmen"
+    monkeypatch.setattr(zelf, "maak_issue", lambda t, b, labels=None: {"fout": "het GitHub-token mag geen issues aanmaken"})
+    r = asyncio.run(brain.run_local("kan_nog_niet", {"wens": "Iets anders", "reden": "x", "nodig": "y"}, lambda: ("", "")))
+    assert "issues aanmaken" in r["github_lukte_niet"]
+    r = asyncio.run(brain.run_local("kan_nog_niet", {"wens": "Iets anders", "reden": "x", "nodig": "y"}, lambda: ("", "")))
+    assert r["al_op_de_lijst"] and "github_lukte_niet" not in r

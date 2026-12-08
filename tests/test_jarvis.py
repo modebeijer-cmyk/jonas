@@ -92,3 +92,30 @@ def test_wensen_sluiten_op_trefwoord(j):
     store.wens_toevoegen("Stemmen bekijken en wisselen", "recht", "recht aanzetten")
     assert store.wens_sluit(("weer",), "gebouwd") == 1
     assert [w["wens"] for w in store.wensen()] == ["Stemmen bekijken en wisselen"]
+
+
+def test_slaapzin_zet_de_microfoon_uit_maar_stop_alleen_niet():
+    """De pagina herkent 'stop met luisteren' zelf, zonder dat het model eraan te pas komt."""
+    import re
+    html = (Path(__file__).resolve().parents[1] / "server/static/index.html").read_text()
+    bron = re.search(r"const SLAAP = /(.+?)/i;", html).group(1)
+    slaap = re.compile(bron.replace("\\\\", "\\"), re.I)
+    for zin in ("stop met luisteren", "ga slapen", "zet je microfoon uit", "oren dicht", "hou op met luisteren"):
+        assert slaap.search(zin), zin
+    for zin in ("stop", "hou op", "wacht even", "hoe staat de bot ervoor"):
+        assert not slaap.search(zin), zin
+    assert "ev.soort === 'stop_luisteren'" in html and "stopNaSpreken = true" in html
+
+
+def test_stop_luisteren_stuurt_een_signaal_naar_de_pagina():
+    import asyncio
+    sys.modules.pop("brain", None)
+    import brain
+    events = []
+    r = asyncio.run(brain.run_tool(None, "stop_luisteren", {}, emit=lambda e: _voeg_toe(events, e)))
+    assert r["ok"] and events == [{"soort": "stop_luisteren"}]
+    assert "fout" in asyncio.run(brain.run_tool(None, "stop_luisteren", {}))
+
+
+async def _voeg_toe(lijst, ev):
+    lijst.append(ev)
