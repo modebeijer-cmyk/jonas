@@ -209,6 +209,8 @@ async def browser_mo(request: Request):
             info = await browser.mo_klik(b["x"], b["y"])
         elif b.get("soort") == "typ":
             info = await browser.mo_typ(str(b.get("tekst", ""))[:300], bool(b.get("enter")))
+        elif b.get("soort") == "vul":
+            info = await browser.mo_vul(str(b.get("gebruiker", ""))[:200], str(b.get("wachtwoord", ""))[:200], bool(b.get("enter", True)))
         elif b.get("soort") == "toets":
             await browser.mo_toets(str(b.get("toets", ""))[:30])
         elif b.get("soort") == "ga":

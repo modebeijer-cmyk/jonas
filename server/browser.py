@@ -263,3 +263,22 @@ async def sluit() -> None:
             await _pw.stop()
     finally:
         _pw = _ctx = _pagina = None
+
+
+async def mo_vul(gebruiker: str, wachtwoord: str, enter: bool = True) -> str:
+    """Vult het eerste zichtbare gebruikers- en wachtwoordveld rechtstreeks, zonder dat Mo hoeft te tikken."""
+    async with _slot:
+        p = await _start()
+        gedaan = []
+        if gebruiker:
+            v = p.locator("input:not([type=password]):not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=submit]):not([type=button])").locator("visible=true").first
+            await v.fill(gebruiker, timeout=5000)
+            gedaan.append("gebruiker")
+        if wachtwoord:
+            v = p.locator("input[type=password]").locator("visible=true").first
+            await v.fill(wachtwoord, timeout=5000)
+            gedaan.append("wachtwoord")
+        if enter and gedaan:
+            await p.keyboard.press("Enter")
+            await asyncio.sleep(1.0)
+        return "ingevuld: " + (", ".join(gedaan) or "niets") + "; actief: " + await _actief(p)

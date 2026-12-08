@@ -93,6 +93,7 @@
         </div>
         <div id="bfout" style="color:#ffb4a8;font-size:13px;margin-bottom:6px;display:none"></div>
         <div style="position:relative"><img id="bbeeld" onclick="bTik(event)" style="width:100%;display:block;border:1px solid var(--line);border-radius:8px;cursor:pointer;-webkit-tap-highlight-color:transparent" alt="browser"><span id="bstip" style="position:absolute;width:18px;height:18px;margin:-9px 0 0 -9px;border:2px solid #ff4d4d;border-radius:50%;pointer-events:none;display:none"></span></div>
+        <div style="margin-top:8px;padding:8px;border:1px solid var(--line);border-radius:8px"><div style="font-size:12px;color:var(--dim);margin-bottom:4px">Direct invullen (zonder tikken in het beeld):</div><input id="bgeb" type="text" placeholder="gebruikersnaam of e-mail" autocomplete="off" autocapitalize="off" style="font-size:16px;margin-bottom:4px"><input id="bww" type="password" placeholder="wachtwoord" autocomplete="off" style="font-size:16px;margin-bottom:4px"><button type="button" onclick="bVul()">Vul in en log in</button></div>
         <div style="display:flex;gap:6px;margin-top:6px"><input id="btekst" type="text" placeholder="typ hier (ook wachtwoord)" autocomplete="off" style="font-size:13px"><button type="button" onclick="bTyp(false)">Typ</button><button type="button" onclick="bTyp(true)">Typ + Enter</button></div>
         <div style="margin-top:6px"><button type="button" onclick="bToets('Enter')">Enter</button> <button type="button" onclick="bToets('Tab')">Tab</button> <button type="button" onclick="bToets('Backspace')">Wis</button> <button type="button" onclick="browserPaneel(true)">Sluit</button></div>
       </div></div>
@@ -503,6 +504,7 @@ function bTik(e) {
 }
 function bSnel(u) { $('#burl').value = u; bGa(); }
 function bGa() { bPost({soort: 'ga', url: $('#burl').value.trim()}); }
+function bVul() { const g = $('#bgeb').value, w = $('#bww').value; $('#bww').value = ''; bPost({soort: 'vul', gebruiker: g, wachtwoord: w, enter: true}); }
 function bTyp(enter) { const t = $('#btekst').value; $('#btekst').value = ''; bPost({soort: 'typ', tekst: t, enter}); }
 function bToets(k) { bPost({soort: 'toets', toets: k}); }
 async function wensen() { try { const w = await api('/api/wensenlijst'); window.__wensen = w.markdown; $('#wensinfo').textContent = w.aantal ? w.aantal + ' dingen die ik nog niet kan' : 'Niets openstaand'; } catch (e) {} }
