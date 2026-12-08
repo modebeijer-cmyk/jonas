@@ -91,11 +91,22 @@ def need_user(request: Request):
         raise HTTPException(403, "Geen toegang")
 
 
+_CLIENTS: dict = {}
+
+
+def _anthropic_voor(key: str):
+    """Eén gedeelde verbinding per sleutel; een nieuwe per aanroep liet sockets open staan."""
+    if key not in _CLIENTS:
+        _CLIENTS.clear()
+        _CLIENTS[key] = anthropic.AsyncAnthropic(api_key=key)
+    return _CLIENTS[key]
+
+
 def client():
     key = read_secrets().get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_API_KEY")
     if not key:
         raise HTTPException(409, "Er is nog geen Anthropic-sleutel ingesteld (zie Instellingen).")
-    return anthropic.AsyncAnthropic(api_key=key)
+    return _anthropic_voor(key)
 
 
 @app.on_event("startup")
@@ -161,7 +172,7 @@ async def health(request: Request):
             "uitrol": uitrol_staat(), "kosten": store.kosten()}
     if info["anthropic_sleutel"]:
         try:
-            await anthropic.AsyncAnthropic(api_key=sec["ANTHROPIC_API_KEY"]).models.retrieve(brain.MODEL)
+            await _anthropic_voor(sec["ANTHROPIC_API_KEY"]).models.retrieve(brain.MODEL)
             info["model_bestaat"] = True
         except Exception as e:  # noqa: BLE001
             info["model_bestaat"] = False

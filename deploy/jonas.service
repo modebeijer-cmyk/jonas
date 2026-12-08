@@ -12,6 +12,7 @@ Environment=JONAS_DB=/var/lib/jonas/jonas.db
 Environment=JONAS_SECRETS_FILE=/var/lib/jonas/secrets.env
 Environment=JONAS_TOKEN_FILE=/var/lib/jonas/bridge_token
 ExecStart=/opt/jonas/.venv/bin/uvicorn app:app --host 127.0.0.1 --port 8080
+LimitNOFILE=65536
 Restart=always
 RestartSec=3
 NoNewPrivileges=true
