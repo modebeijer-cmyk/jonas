@@ -307,7 +307,8 @@ function meldTijd(soort, ms) {
   try { fetch('/api/meting', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({[soort]: Math.round(ms)})}); } catch (e) {}
 }
 function stuur(cmd, getypt) {
-  if (bezig) { wachtrij = cmd; add('me', cmd); return; }
+  // Zegt Mo iets terwijl Jonas nog bezig is, dan wachten we. Zonder deze regel leek het of Jonas hem niet hoorde.
+  if (bezig) { wachtrij = cmd; add('me', cmd); $('#gehoord').textContent = 'genoteerd, ik maak dit eerst af: ' + cmd; return; }
   stopPraten();
   vraag(cmd, getypt);
 }
