@@ -91,6 +91,7 @@
           <button type="button" onclick="bSnel('https://console.anthropic.com/login')">Anthropic</button>
           <button type="button" onclick="bSnel('https://platform.openai.com/login')">OpenAI</button>
         </div>
+        <div id="bfout" style="color:#ffb4a8;font-size:13px;margin-bottom:6px;display:none"></div>
         <img id="bbeeld" style="width:100%;border:1px solid var(--line);border-radius:8px;cursor:crosshair" alt="browser">
         <div style="display:flex;gap:6px;margin-top:6px"><input id="btekst" type="text" placeholder="typ hier (ook wachtwoord)" autocomplete="off" style="font-size:13px"><button type="button" onclick="bTyp(false)">Typ</button><button type="button" onclick="bTyp(true)">Typ + Enter</button></div>
         <div style="margin-top:6px"><button type="button" onclick="bToets('Enter')">Enter</button> <button type="button" onclick="bToets('Tab')">Tab</button> <button type="button" onclick="bToets('Backspace')">Wis</button> <button type="button" onclick="browserPaneel(true)">Sluit</button></div>
@@ -484,9 +485,15 @@ async function importeer() {
 let bTimer = null;
 function browserPaneel(sluit) {
   const p = $('#bpaneel'); if (sluit) { p.style.display = 'none'; clearInterval(bTimer); return; }
-  p.style.display = 'block'; const ververs = () => { $('#bbeeld').src = '/api/browser/beeld?t=' + Date.now(); }; ververs(); clearInterval(bTimer); bTimer = setInterval(ververs, 1200);
+  p.style.display = 'block'; $('#bbeeld').onerror = async () => { try { const r = await fetch('/api/browser/beeld?t=' + Date.now()); const j = await r.json().catch(() => ({})); bFout('Browser start niet: ' + (j.detail || r.status)); } catch (e) { bFout('Browser start niet: ' + e.message); } };
+  const ververs = () => { $('#bbeeld').src = '/api/browser/beeld?t=' + Date.now(); }; ververs(); clearInterval(bTimer); bTimer = setInterval(ververs, 1200);
 }
-async function bPost(o) { try { await api('/api/browser/mo', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(o)}); } catch (e) { $('#gehoord').textContent = e.message; } }
+function bFout(t) { const e = $('#bfout'); e.textContent = t || ''; e.style.display = t ? 'block' : 'none'; }
+async function bPost(o) {
+  bFout(o.soort === 'ga' ? 'bezig met openen…' : '');
+  try { await api('/api/browser/mo', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(o)}); bFout(''); }
+  catch (e) { bFout('Mislukt: ' + (e.message || e)); }
+}
 function bSnel(u) { $('#burl').value = u; bGa(); }
 function bGa() { bPost({soort: 'ga', url: $('#burl').value.trim()}); }
 function bTyp(enter) { const t = $('#btekst').value; $('#btekst').value = ''; bPost({soort: 'typ', tekst: t, enter}); }

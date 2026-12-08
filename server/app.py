@@ -193,7 +193,8 @@ async def browser_beeld(request: Request):
     try:
         return Response(await browser.beeld_jpeg(), media_type="image/jpeg", headers={"Cache-Control": "no-store"})
     except Exception as e:  # noqa: BLE001
-        raise HTTPException(503, str(e)[:200])
+        store.log("browser_fout", f"beeld: {type(e).__name__}: {str(e)[:300]}")
+        raise HTTPException(503, f"{type(e).__name__}: {str(e)[:200]}")
 
 
 @app.post("/api/browser/mo")
@@ -216,7 +217,8 @@ async def browser_mo(request: Request):
     except HTTPException:
         raise
     except Exception as e:  # noqa: BLE001
-        raise HTTPException(503, str(e)[:200])
+        store.log("browser_fout", f"{b.get('soort')}: {type(e).__name__}: {str(e)[:300]}")
+        raise HTTPException(503, f"{type(e).__name__}: {str(e)[:200]}")
     return {"ok": True}
 
 
