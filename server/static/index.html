@@ -524,8 +524,10 @@ async function wensen() {
     const lijst = w.wensen || [];
     $('#wensinfo').textContent = w.aantal ? w.aantal + ' dingen die ik nog niet kan' : (lijst.length ? 'Alles is naar Claude gestuurd' : 'Niets openstaand');
     $('#wenslijst').innerHTML = lijst.map(x => {
-      const uit = x.status === 'verstuurd'
-        ? `<small style="color:#8fd694">✓ naar Claude gestuurd${x.link ? ` · <a href="${x.link}" target="_blank" rel="noopener">bekijk</a>` : ''}</small>`
+      const uit = x.status === 'wacht-op-mo'
+        ? `<small style="color:#ffb4a8">! jij moet eerst iets doen${x.link ? ` · <a href="${x.link}" target="_blank" rel="noopener">lees wat</a>` : ''}</small>`
+        : x.status === 'verstuurd'
+        ? `<small style="color:#8fd694">✓ Claude is ermee bezig${x.link ? ` · <a href="${x.link}" target="_blank" rel="noopener">volg het</a>` : ''}</small>`
         : `<button type="button" onclick="wensVersturen(${x.id})">Laat Claude dit bouwen</button> <button type="button" onclick="wensAfwijzen(${x.id})">Niet nodig</button>`;
       return `<div style="padding:7px 0;border-top:1px solid var(--line)"><b>${x.wens}</b><br>
         <small style="color:var(--dim)">${x.reden}</small><br><small>Nodig: ${x.nodig}</small><br>${uit}</div>`;

@@ -1,9 +1,9 @@
-# Jonas zet elke wens die hij zelf niet kan uitvoeren als issue op deze repository.
-# Deze workflow laat Claude die issue oppakken en een voorstel klaarzetten als pull request.
-# Mo keurt de pull request goed; pas daarna staat het in main en haalt de server het op.
+# Jonas zet een wens die Mo heeft goedgekeurd als issue op deze repository.
+# Claude bouwt het hier, de tests zijn de poort, en alleen groene tests gaan naar main.
+# De server haalt main elke vijf minuten op en draait automatisch terug als hij niet gezond opstart.
+# Mo hoeft dus maar één keer ja te zeggen, tegen Jonas.
 #
-# Eenmalig nodig: de Claude GitHub-app installeren en het geheim ANTHROPIC_API_KEY zetten
-# (in Claude Code: /install-github-app).
+# Eenmalig nodig: de Claude GitHub-app en het geheim ANTHROPIC_API_KEY (/install-github-app).
 name: Jonas-wens
 
 on:
@@ -18,6 +18,7 @@ jobs:
       (github.event_name == 'issues' && contains(github.event.issue.labels.*.name, 'jonas-wens')) ||
       (github.event_name == 'issue_comment' && contains(github.event.comment.body, '@claude'))
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     permissions:
       contents: write
       issues: write
@@ -26,19 +27,80 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: main
           fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Installeer wat de tests nodig hebben
+        run: |
+          python -m pip install -q -r server/requirements.txt pytest playwright
+          python -m playwright install chromium || echo "chromium niet geïnstalleerd; browsertests worden overgeslagen"
+
+      - name: Zet de naam waaronder Jonas commit
+        run: |
+          git config user.name "Jonas"
+          git config user.email "jonas@users.noreply.github.com"
+          git rev-parse HEAD > /tmp/begin_sha
+
       - uses: anthropics/claude-code-action@v1
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          claude_args: --max-turns 60
           prompt: |
-            Dit is Jonas, de Nederlandstalige spraakassistent van Mo. De issue hierboven beschrijft iets
-            wat Jonas niet kon doen. Antwoord in het Nederlands, kort en zonder jargon.
+            Dit is Jonas, de Nederlandstalige spraakassistent van Mo. De issue hierboven beschrijft iets wat
+            Jonas niet kon doen. Mo heeft al ja gezegd: bouw het, zonder verder iets te vragen.
 
             Werkwijze:
-            1. Zoek uit of het in deze repository op te lossen is. Lees de bestaande code eerst.
-            2. Kan het: bouw het in kleine stappen, schrijf er tests bij en zorg dat `python3 -m pytest -q tests`
-               helemaal groen is. Zet het daarna in een pull request en leg in twee zinnen uit wat je veranderd hebt.
-            3. Moet Mo zelf iets doen (een sleutel, een recht, een installatie): maak geen pull request,
-               maar zet in een reactie precies welke stappen dat zijn.
-            4. Raak niets aan in `deploy/`, niets aan de vangrails van de bots, en zet nooit sleutels of
-               tokens in de code of in een reactie.
+            1. Lees eerst de bestaande code. Houd de stijl aan: Nederlandse namen en commentaar dat uitlegt waarom.
+            2. Bouw het in kleine stappen en schrijf er tests bij in `tests/`.
+            3. Draai `python -m pytest -q tests` tot alles groen is.
+            4. Commit je werk lokaal met een korte Nederlandse boodschap. Push niet en maak geen pull request:
+               dat doet de workflow zelf, maar alleen als de tests groen zijn.
+            5. Kun je het niet oplossen in deze repository, of moet Mo eerst zelf iets doen (een sleutel, een
+               recht, een installatie), maak dan geen enkele commit. Zet in een reactie op de issue in het
+               Nederlands wat er aan de hand is en welke stappen Mo moet zetten.
+
+            Raak niets aan in `deploy/` en niets in `.github/`, verzwak de vangrails van de bots niet, en zet
+            nooit sleutels of tokens in de code of in een reactie.
+
+      - name: Heeft Claude iets gebouwd?
+        id: werk
+        run: |
+          if [ "$(git rev-parse HEAD)" = "$(cat /tmp/begin_sha)" ]; then
+            echo "nieuw=nee" >> "$GITHUB_OUTPUT"
+          else
+            echo "nieuw=ja" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Bewaakte mappen mogen niet veranderd zijn
+        if: steps.werk.outputs.nieuw == 'ja'
+        run: |
+          if git diff --name-only "$(cat /tmp/begin_sha)" HEAD | grep -E '^(deploy/|\.github/)'; then
+            echo "Er is aan deploy/ of .github/ gezeten; dit gaat niet naar main." >&2
+            exit 1
+          fi
+
+      - name: Tests moeten groen zijn
+        if: steps.werk.outputs.nieuw == 'ja'
+        run: python -m pytest -q tests
+
+      - name: Zet het live
+        if: steps.werk.outputs.nieuw == 'ja'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git push origin HEAD:main
+          SHA=$(git rev-parse --short HEAD)
+          gh issue comment "${{ github.event.issue.number }}" --body "Gebouwd en live gezet als \`$SHA\`. De tests zijn groen. Jonas haalt het binnen vijf minuten op; start hij daarna niet goed op, dan draait de server vanzelf terug."
+          gh issue close "${{ github.event.issue.number }}"
+
+      - name: Melden dat er niets gebouwd is
+        if: failure() || steps.werk.outputs.nieuw == 'nee'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh issue edit "${{ github.event.issue.number }}" --add-label "mo-moet-iets" || true
+          gh issue comment "${{ github.event.issue.number }}" --body "Dit is niet live gezet. Lees de reactie hierboven of de logboeken van deze workflow: er is niets gebouwd, of de tests waren niet groen." || true

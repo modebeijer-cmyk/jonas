@@ -114,6 +114,7 @@ def client():
 @app.on_event("startup")
 async def _opstarten():
     asyncio.create_task(jarvis.lus())               # herinneringen en timers
+    asyncio.create_task(jarvis.wensen_bewaken())    # gebouwd door Claude? dan meldt Jonas het
     try:                                            # wensen die nu opgelost zijn sluiten zichzelf
         store.wens_sluit(("weer",), "Weergereedschap bestaat nu (Open-Meteo).")
         store.wens_sluit(("inloggen voor jonas",), "Mo heeft de knop gevonden.")

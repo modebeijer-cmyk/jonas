@@ -170,6 +170,23 @@ def maak_issue(titel: str, tekst: str, labels: list | None = None) -> dict:
         return {"fout": f"GitHub niet bereikbaar: {type(e).__name__}"}
 
 
+def issue_staat(nummer: int) -> dict:
+    """Hoe staat een wens-issue ervoor? Zo weet Jonas wanneer het gebouwd is."""
+    import urllib.request
+    t = _token()
+    m = re.search(r"github\.com[/:]([^/]+)/([^/.]+)", _repo_url())
+    if not t or not m:
+        return {"fout": "geen token of repository"}
+    req = urllib.request.Request(f"https://api.github.com/repos/{m.group(1)}/{m.group(2)}/issues/{int(nummer)}",
+                                 headers={"Authorization": f"Bearer {t}", "User-Agent": "jonas"})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            d = json.loads(r.read().decode())
+        return {"staat": d.get("state"), "labels": [x.get("name") for x in d.get("labels", [])], "link": d.get("html_url")}
+    except Exception as e:  # noqa: BLE001
+        return {"fout": type(e).__name__}
+
+
 def issues_recht() -> bool:
     """Mag het token bij de issues? (lezen; schrijven blijkt pas bij het aanmaken)"""
     import urllib.request

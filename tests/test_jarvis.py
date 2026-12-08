@@ -119,3 +119,30 @@ def test_stop_luisteren_stuurt_een_signaal_naar_de_pagina():
 
 async def _voeg_toe(lijst, ev):
     lijst.append(ev)
+
+
+def test_wens_bewaken_meldt_gebouwd_en_wachten_op_mo(j, monkeypatch):
+    import asyncio
+    import store
+    import zelf
+    nr1 = store.wens_toevoegen("Lampen dimmen", "x", "y")["wens_nr"]
+    nr2 = store.wens_toevoegen("Muziek starten", "x", "y")["wens_nr"]
+    store.wens_issue(nr1, 11, "https://x/11")
+    store.wens_issue(nr2, 12, "https://x/12")
+    monkeypatch.setattr(zelf, "issue_staat", lambda n: {"staat": "closed", "labels": []} if n == 11
+                        else {"staat": "open", "labels": ["jonas-wens", "mo-moet-iets"]})
+    monkeypatch.setattr(j.asyncio, "sleep", _stop_na_een_ronde)
+    with pytest.raises(_Klaar):
+        asyncio.run(j.wensen_bewaken())
+    assert store.wens(nr1)["status"] == "opgelost" and store.wens(nr2)["status"] == "wacht-op-mo"
+    teksten = [m["tekst"] for m in store.open_meldingen()]
+    assert "Wat je vroeg kan ik nu: Lampen dimmen." in teksten
+    assert any("Muziek starten" in t and "jij eerst iets" in t for t in teksten)
+
+
+class _Klaar(Exception):
+    pass
+
+
+async def _stop_na_een_ronde(_s):
+    raise _Klaar

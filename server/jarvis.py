@@ -251,6 +251,26 @@ def verwerk_vervallen() -> int:
     return len(rows)
 
 
+async def wensen_bewaken() -> None:
+    """Kijkt of een verstuurde wens af is. Is de issue gesloten, dan is het gebouwd en zegt Jonas dat."""
+    import zelf
+    while True:
+        try:
+            for w in store.wensen():
+                if w["status"] != "verstuurd" or not w.get("issue"):
+                    continue
+                d = await asyncio.to_thread(zelf.issue_staat, w["issue"])
+                if d.get("staat") == "closed":
+                    store.wens_status(w["id"], "opgelost")
+                    store.meld(f"Wat je vroeg kan ik nu: {w['wens']}.", "wens")
+                elif "mo-moet-iets" in (d.get("labels") or []):
+                    store.wens_status(w["id"], "wacht-op-mo")
+                    store.meld(f"Voor '{w['wens']}' moet jij eerst iets doen; het staat bij de wensenlijst.", "wens")
+        except Exception as e:  # noqa: BLE001
+            store.log("wens_bewaken_fout", str(e)[:200])
+        await asyncio.sleep(300)
+
+
 async def lus() -> None:
     while True:
         try:

@@ -121,7 +121,7 @@ def wens_sluit(trefwoorden: tuple, reden: str = "") -> int:
 def wensen(alleen_open: bool = True) -> list:
     with _conn() as c:
         q = ("SELECT id, ts, wens, reden, nodig, aantal, status, issue, link FROM wensen"
-             + (" WHERE status IN ('open','verstuurd')" if alleen_open else "") + " ORDER BY aantal DESC, id")
+             + (" WHERE status IN ('open','verstuurd','wacht-op-mo')" if alleen_open else "") + " ORDER BY aantal DESC, id")
         rows = c.execute(q).fetchall()
     return [{"id": r[0], "datum": time.strftime("%d-%m-%Y", time.localtime(r[1])), "wens": r[2], "reden": r[3], "nodig": r[4],
              "aantal": r[5], "status": r[6], "issue": r[7], "link": r[8] or ""} for r in rows]
