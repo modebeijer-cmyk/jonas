@@ -118,6 +118,8 @@ async def _opstarten():
     try:                                            # wensen die nu opgelost zijn sluiten zichzelf
         store.wens_sluit(("weer",), "Weergereedschap bestaat nu (Open-Meteo).")
         store.wens_sluit(("inloggen voor jonas",), "Mo heeft de knop gevonden.")
+        store.wens_sluit(("microfoon uitzetten", "stop met luisteren", "stopluister"), "Gebouwd: zeg 'stop met luisteren' of tik op de microfoon.")
+        store.wens_sluit(("automatisch doorsturen", "niet kan automatisch"), "Gebouwd: met jouw ja gaat de wens als issue naar Claude.")
         import browser
         if browser.geinstalleerd():
             store.wens_sluit(("browser installeren", "google/chrome"), "De browser is geïnstalleerd en Mo is ingelogd.")
@@ -162,8 +164,9 @@ async def leeft():
     return {"ok": True, "versie": versie()}
 
 
-# ElevenLabs staat maar een paar verzoeken tegelijk toe (bij Mo drie). Vroegen we er meer tegelijk,
-# dan kwam er 429 terug en viel er midden in een antwoord een zin weg: dat klonk alsof Jonas afkapte.
+# ElevenLabs staat maar een paar verzoeken tegelijk toe (bij Mo drie), en dat geldt voor de stem én
+# voor de spraakherkenning samen. Vroegen we er meer tegelijk, dan kwam er 429 terug en viel er
+# midden in een antwoord een zin weg, of kwam een uiting leeg terug. Daarom één gedeelde wachtrij.
 _STEM_SLOT = asyncio.Semaphore(2)
 
 UITROL = Path(os.environ.get("JONAS_UITROL", "/var/lib/jonas/uitrol.json"))
@@ -476,7 +479,7 @@ async def stt(request: Request):
     varianten = []
     for model in STT_MODELLEN:
         varianten += [(model, True, True), (model, False, True), (model, False, False)]
-    async with httpx.AsyncClient(timeout=30) as http:
+    async with _STEM_SLOT, httpx.AsyncClient(timeout=30) as http:
         for model, termen, ruw in varianten:
             data = {"model_id": model, "language_code": "nld", "tag_audio_events": "false", "no_verbatim": "true"}
             if termen:
@@ -487,6 +490,9 @@ async def stt(request: Request):
             else:
                 files = {"file": ("uiting.wav", audio, "audio/wav")}
             r = await http.post("https://api.elevenlabs.io/v1/speech-to-text", headers={"xi-api-key": key}, data=data, files=files)
+            if r.status_code == 429:                       # te veel tegelijk: heel even wachten en nog eens
+                await asyncio.sleep(0.5)
+                r = await http.post("https://api.elevenlabs.io/v1/speech-to-text", headers={"xi-api-key": key}, data=data, files=files)
             if r.status_code == 200 or r.status_code in (401, 403):
                 break
             store.log("stt_poging_mislukt", {"model": model, "termen": termen, "ruw": ruw, "status": r.status_code, "tekst": r.text[:200]})
@@ -496,6 +502,8 @@ async def stt(request: Request):
         raise HTTPException(502, "Spraakherkenning: " + reden)
     tekst = verbeter_tekst(str(r.json().get("text", "")).strip())
     store.meet("herkennen", (time.time() - t_stt) * 1000, {"audio_s": round(seconden, 1), "tekens": len(tekst)})
+    if not tekst:
+        store.log("stt_leeg", {"audio_s": round(seconden, 1)})   # meestal kamergeluid, maar zo is het terug te zien
     return {"tekst": tekst, "seconden": round(seconden, 1)}
 
 
