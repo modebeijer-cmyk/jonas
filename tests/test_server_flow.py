@@ -436,3 +436,17 @@ def test_denkblok_met_oude_handtekening_wordt_weggehaald_en_opnieuw_geprobeerd(s
     assert resp.content[0].text == "gelukt"
     assert any(b.get("type") == "thinking" for b in pogingen[0][1]["content"])
     assert all(b.get("type") != "thinking" for b in pogingen[1][1]["content"])
+
+
+def test_bezig_meldt_een_lopend_gesprek(srv):
+    """De uitrol vraagt dit: herstarten tijdens een beurt liet Jonas midden in zijn antwoord afbreken."""
+    import app
+    c = TestClient(srv.app)
+    assert c.get("/api/bezig").json()["bezig"] is False
+    app._bezig["beurten"] = 1
+    assert c.get("/api/bezig").json() == {"bezig": True, "beurten": 1}
+    app._bezig["beurten"] = 0
+    app._bezig["laatst"] = __import__("time").time()
+    assert c.get("/api/bezig").json()["bezig"] is True          # net klaar telt ook nog even
+    app._bezig["laatst"] = 0.0
+    assert c.get("/api/bezig").json()["bezig"] is False

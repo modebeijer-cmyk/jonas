@@ -268,7 +268,12 @@ function sokOpen() {
       const s = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws/praat?sid=stem');
       const to = setTimeout(() => { try { s.close(); } catch (e) {} res(null); }, 4000);
       s.onopen = () => { clearTimeout(to); sok = s; res(s); };
-      s.onclose = () => { if (sok === s) sok = null; };
+      s.onclose = () => {
+        if (sok === s) sok = null;
+        // Viel de verbinding weg terwijl Jonas nog bezig was (bijvoorbeeld door een herstart na een
+        // nieuwe versie)? Dan niet eindeloos op "…" blijven staan, maar het antwoord alsnog halen.
+        if (beurt) { const b = beurt; b.viaHttpNodig = true; b.resolve(''); }
+      };
       s.onerror = () => { clearTimeout(to); res(null); };
       s.onmessage = ev => { try { opZin(JSON.parse(ev.data)); } catch (e) {} };
     } catch (e) { res(null); }
@@ -332,7 +337,15 @@ async function vraag(cmd, getypt) {
       const nogBezig = setInterval(() => { if (!beurt || beurt !== b) { clearInterval(nogBezig); return; } if (!spreekt && beurt.spraak && vast['Ik ben er nog mee bezig, Mo.']) standaardZin('Ik ben er nog mee bezig, Mo.'); }, 45000);
       s.send(JSON.stringify({text: cmd, spraak: !getypt, beelden}));
       antwoord = await wacht; clearTimeout(tijd); clearTimeout(vulzin); clearInterval(nogBezig);
+      const brak = b.viaHttpNodig && !b.zinnen.length;
       const zinnen = beurt.zinnen.slice(); beurt = null; bezig = false;
+      if (brak) {                       // verbinding weggevallen: één keer opnieuw via het gewone pad
+        $('#gehoord').textContent = 'verbinding viel weg, ik probeer het opnieuw…';
+        try { antwoord = await viaHttp(cmd, beelden); } catch (e) { antwoord = 'De verbinding met mijn server viel weg. Zeg het nog een keer.'; }
+        add('jonas', antwoord); zetAntwoord(antwoord); if (!getypt) await speak(antwoord);
+        meldTijd('hele_beurt', Date.now() - tUiting);
+        return;
+      }
       await zinRij;                 // wachten tot de laatste zin is uitgesproken
       if (id === spraakId) { if (spreekt) klaarMetSpreken(); }
       if (!zinnen.length && antwoord) { add('jonas', antwoord); zetAntwoord(antwoord); if (!getypt) await speak(antwoord); }

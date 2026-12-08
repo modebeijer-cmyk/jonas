@@ -164,6 +164,16 @@ async def leeft():
     return {"ok": True, "versie": versie()}
 
 
+_bezig = {"beurten": 0, "laatst": 0.0}
+
+
+@app.get("/api/bezig")
+async def bezig():
+    """Loopt er nu een gesprek? De uitrol wacht hierop, anders valt een antwoord halverwege weg."""
+    kort_geleden = time.time() - _bezig["laatst"] < 20
+    return {"bezig": _bezig["beurten"] > 0 or kort_geleden, "beurten": _bezig["beurten"]}
+
+
 # ElevenLabs staat maar een paar verzoeken tegelijk toe (bij Mo drie), en dat geldt voor de stem én
 # voor de spraakherkenning samen. Vroegen we er meer tegelijk, dan kwam er 429 terug en viel er
 # midden in een antwoord een zin weg, of kwam een uiting leeg terug. Daarom één gedeelde wachtrij.
@@ -281,7 +291,13 @@ async def _todo_items() -> list:
         return ("klaar" if t == "token is geldig" else "open"), t
 
     (el_s, el_d), (gh_s, gh_d), (ha_s, ha_d) = await asyncio.gather(eleven(), github(), jarvis.ha_check())
-    uitrol_klaar = UITROL.exists() or Path("/var/lib/jonas/uitrol.log").exists()
+    geinstalleerd = Path("/usr/local/bin/jonas-update")
+    bron = Path(__file__).resolve().parent.parent / "deploy" / "update.sh"
+    try:
+        gelijk = geinstalleerd.read_bytes() == bron.read_bytes()
+    except Exception:  # noqa: BLE001
+        gelijk = False
+    uitrol_klaar = gelijk
     hu = jarvis.ha_url()
     return [
         {"nr": 1, "titel": "Woonplaats voor het weer",
@@ -303,9 +319,10 @@ async def _todo_items() -> list:
          "url": (hu + "/profile/security") if hu else "https://www.home-assistant.io/installation/",
          "knop": "Open Home Assistant" if hu else "Lees hoe je het installeert", "ook_doel": "#k8"},
         {"nr": 5, "titel": "Uitrol met terugdraaien",
-         "wat": "Eenmalig als root op de server, zodat Jonas zichzelf veilig live kan zetten.",
+         "wat": "Draai dit als root op de server. Daarna houdt de uitrol zichzelf bij.",
          "staat": "klaar" if uitrol_klaar else "open",
-         "detail": "staat geïnstalleerd" if uitrol_klaar else "nog niet gedraaid",
+         "detail": "staat geïnstalleerd en is bij" if uitrol_klaar else
+                   ("er staat een oudere versie van het uitrolscript geïnstalleerd" if geinstalleerd.exists() else "nog niet gedraaid"),
          "commando": "sudo bash /opt/jonas/deploy/install-update.sh", "knop": "Kopieer het commando"},
         {"nr": 6, "titel": "Jonas' eigen browser",
          "wat": "Log eenmalig in bij GitHub, ElevenLabs, Anthropic en OpenAI in Jonas' browser.",
@@ -698,6 +715,7 @@ async def praat_ws(ws: WebSocket):
                 await ws.send_text(json.dumps({"soort": "zin", "nr": nr, "tekst": tekst}))
 
             prompt = text + (SPRAAK_HINT if msg.get("spraak") else "")
+            _bezig["beurten"] += 1
             try:
                 antwoord = await brain.beurt(client(), hub, history, prompt, emit, google_creds, on_zin=zin, beelden=beelden)
             except HTTPException as e:
@@ -708,6 +726,9 @@ async def praat_ws(ws: WebSocket):
                 store.log("beurt_fout", antwoord[:500])
                 await zin("Er ging iets mis aan mijn kant.", 1)
                 await emit({"soort": "fout", "tekst": antwoord[:400]})
+            finally:
+                _bezig["beurten"] = max(0, _bezig["beurten"] - 1)
+                _bezig["laatst"] = time.time()
             store.log("gesprek", {"mo": text[:300], "jonas": antwoord[:300], "via": "praat"})
             store.meet("beurt_server", (time.time() - t0) * 1000, {"tekens": len(antwoord)})
             await emit({"soort": "klaar", "tekst": antwoord})
