@@ -236,7 +236,7 @@ const KORT_STOP = /^(klaar|ok(é|ay)? klaar|dank(e)?|dankuwel)[.!\s]*$/i;
 const STILTE = /^(stop( even)?|even stoppen|wacht( even| effe)?|stil|ho|hou op|genoeg|sorry|nee stop|ok(é|ay)? stop)[.!?\s]*(mo)?[.!?\s]*$/i;   // alleen zwijgen en luisteren, geen antwoord
 const RUIS = /^(hm+|uh+|eh+|ah+|oh+|mm+|ja+|nee|ok(é|ay)?)[.!?\s]*$/i;   // losse geluidjes zijn geen opdracht
 // Een zin die hier op eindigt is nog niet af: Jonas wacht dan nog even op het vervolg.
-const ONAF = /\b(en|maar|dus|want|dan|om|te|van|voor|met|zodat|als|of|bij|naar|over|in|op|door|zoals|die|dat|ook|nog|even|eens)[\s,]*$/i;
+const ONAF = /\b(en|maar|dus|want|dan|om|te|van|voor|met|zodat|als|of|bij|naar|over|in|op|door|zoals|die|dat|ook|nog|even|eens|niet|geen|wel|ik|je|jij|jou|mij|me|we|wij|ze|zij|het|de|een|mijn|jouw|er|is|ben|heb|had|zou|kan|moet|wil|mag|merk|mocht|ga|gaat|zo|nu|wat|hoe|waar|waarom|dus|toch|alleen|zelf|al)[\s,.…]*$/i;
 let hangend = null;
 const SLAAP = /\b(stop(pen)? met luisteren|hou op met luisteren|niet meer luisteren|ga slapen|val in slaap|slaapstand|(zet|doe) (je |de )?(microfoon|mic|oren)? ?(maar )?(uit|dicht)|oren dicht|microfoon uit)\b/i;
 const HALLU = /(ondertitel|amara\.org|bedankt voor het (kijken|luisteren)|tot de volgende keer|abonneer|subscribe|thanks for watching)/i;   // spraakherkenning verzint die zinnen bij ruis
@@ -424,7 +424,7 @@ Oor.onUiting = async (wav, sec, live) => {
   // Praat je in stukjes ("kijk eens naar de Solana-bot… en dan"), dan wachten we even of er nog een stuk komt.
   if (hangend) { clearTimeout(hangend.timer); cmd = hangend.cmd + ' ' + cmd; hangend = null; }
   if (ONAF.test(cmd) && cmd.split(/\s+/).length < 40) {
-    hangend = {cmd, timer: setTimeout(() => { const c = hangend.cmd; hangend = null; stuur(c); }, 1400)};
+    hangend = {cmd, timer: setTimeout(() => { const c = hangend.cmd; hangend = null; stuur(c); }, 3500)};
     $('#gehoord').textContent = 'gehoord: ' + cmd + ' …';
     gesprekOpen(); return;
   }
