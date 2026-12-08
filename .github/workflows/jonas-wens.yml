@@ -1,0 +1,44 @@
+# Jonas zet elke wens die hij zelf niet kan uitvoeren als issue op deze repository.
+# Deze workflow laat Claude die issue oppakken en een voorstel klaarzetten als pull request.
+# Mo keurt de pull request goed; pas daarna staat het in main en haalt de server het op.
+#
+# Eenmalig nodig: de Claude GitHub-app installeren en het geheim ANTHROPIC_API_KEY zetten
+# (in Claude Code: /install-github-app).
+name: Jonas-wens
+
+on:
+  issues:
+    types: [opened, labeled]
+  issue_comment:
+    types: [created]
+
+jobs:
+  wens:
+    if: >-
+      (github.event_name == 'issues' && contains(github.event.issue.labels.*.name, 'jonas-wens')) ||
+      (github.event_name == 'issue_comment' && contains(github.event.comment.body, '@claude'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          prompt: |
+            Dit is Jonas, de Nederlandstalige spraakassistent van Mo. De issue hierboven beschrijft iets
+            wat Jonas niet kon doen. Antwoord in het Nederlands, kort en zonder jargon.
+
+            Werkwijze:
+            1. Zoek uit of het in deze repository op te lossen is. Lees de bestaande code eerst.
+            2. Kan het: bouw het in kleine stappen, schrijf er tests bij en zorg dat `python3 -m pytest -q tests`
+               helemaal groen is. Zet het daarna in een pull request en leg in twee zinnen uit wat je veranderd hebt.
+            3. Moet Mo zelf iets doen (een sleutel, een recht, een installatie): maak geen pull request,
+               maar zet in een reactie precies welke stappen dat zijn.
+            4. Raak niets aan in `deploy/`, niets aan de vangrails van de bots, en zet nooit sleutels of
+               tokens in de code of in een reactie.

@@ -172,7 +172,8 @@ const GESPREK_MS = 90000; // zodra het gesprek open is, praat je vrij door; na a
 function gesprekOpen() { gesprekTot = Date.now() + GESPREK_MS; }
 let sluitNa = false, env = [], spraakId = 0;   // spraakId: elke onderbreking maakt lopende (nog ladende) spraak ongeldig
 let spreekStart = 0;
-function klaarMetSpreken() { spreekt = false; Oor.spreekt = false; env = []; if (sluitNa) { sluitNa = false; gesprekTot = 0; } else gesprekOpen(); }
+function klaarMetSpreken() { spreekt = false; Oor.spreekt = false; env = []; if (sluitNa) { sluitNa = false; gesprekTot = 0; } else gesprekOpen();
+  if (stopNaSpreken) { stopNaSpreken = false; zetLuisteren(false); zetAntwoord('Luisteren staat uit. Tik op de microfoon als ik weer moet luisteren.'); } }
 
 // Volume-omhullende van het antwoord (voor de bol), los van het afspelen berekend.
 async function omhullende(buf) {
@@ -228,7 +229,7 @@ function bolFrame(t) {
 requestAnimationFrame(bolFrame);
 
 // Jonas luistert standaard mee. "Jonas" of "Janus" wekt hem, daarna praten jullie door tot je afsluit.
-let listening = false, wl = null, bezig = false, wachtrij = null, sttBezig = 0;
+let listening = false, stopNaSpreken = false, wl = null, bezig = false, wachtrij = null, sttBezig = 0;
 const WAKE = /\b(?:h[eéè]+y?\s+)?(jonas+|yonas|jonus|janus|jonaz|jonnas|jonaas|jonaus|jannus|jonash|jones|joonas|jonass|johnas|jonis)\b[\s,.:!?]*/ig;
 const AFSLUITERS = /\b(bedankt|dankjewel|dank je wel|dat was het|dat is alles|laat maar|het is genoeg|genoeg zo|ik heb mijn antwoord|ik heb wat ik nodig heb|tot ziens|doei|tot straks)\b/i;
 const KORT_STOP = /^(klaar|ok(é|ay)? klaar|dank(e)?|dankuwel)[.!\s]*$/i;
@@ -237,6 +238,7 @@ const RUIS = /^(hm+|uh+|eh+|ah+|oh+|mm+|ja+|nee|ok(é|ay)?)[.!?\s]*$/i;   // los
 // Een zin die hier op eindigt is nog niet af: Jonas wacht dan nog even op het vervolg.
 const ONAF = /\b(en|maar|dus|want|dan|om|te|van|voor|met|zodat|als|of|bij|naar|over|in|op|door|zoals|die|dat|ook|nog|even|eens)[\s,]*$/i;
 let hangend = null;
+const SLAAP = /\b(stop(pen)? met luisteren|hou op met luisteren|niet meer luisteren|ga slapen|val in slaap|slaapstand|(zet|doe) (je |de )?(microfoon|mic|oren)? ?(maar )?(uit|dicht)|oren dicht|microfoon uit)\b/i;
 const HALLU = /(ondertitel|amara\.org|bedankt voor het (kijken|luisteren)|tot de volgende keer|abonneer|subscribe|thanks for watching)/i;   // spraakherkenning verzint die zinnen bij ruis
 const LABELS = {uit: 'Luisteren staat uit', wacht: 'Zeg "Jonas" om te beginnen', luistert: 'Ik luister', denkt: 'Even denken…', spreekt: ''};
 function toestand() {
@@ -290,6 +292,7 @@ function zegZin(tekst, id) {
 function opZin(ev) {
   if (!beurt) return;
   if (ev.soort === 'tool') { add('tool', '· ' + ev.naam); return; }
+  if (ev.soort === 'stop_luisteren') { stopNaSpreken = true; return; }
   if (ev.soort === 'zin') {
     beurt.zinnen.push(ev.tekst);
     if (beurt.regel) beurt.regel.textContent = beurt.zinnen.join(' '); else beurt.regel = add('jonas', ev.tekst);
@@ -405,6 +408,7 @@ Oor.onUiting = async (wav, sec, live) => {
   Oor.ding(false);
   let cmd = tekst.replace(WAKE, ' ').replace(/^[\s,.:!?\-–]+|[\s,.:!?\-–]+$/g, '').replace(/^(h[eéè]+y?)\s*$/i, '');
   if (!cmd) { if (!metNaam) return; gesprekOpen(); zetAntwoord('Ik luister…'); return; }   // alleen "Jonas": tik-klank is al geweest, nu is hij een en al oor
+  if (SLAAP.test(cmd)) { stopPraten(); bezig = false; wachtrij = null; zetLuisteren(false); zetAntwoord('Luisteren staat uit. Tik op de microfoon als ik weer moet luisteren.'); toestand(); return; }
   if (STILTE.test(cmd)) { stopPraten(); bezig = false; wachtrij = null; gesprekOpen(); zetAntwoord(''); toestand(); return; }
   if ((cmd.split(/\s+/).length <= 10 && AFSLUITERS.test(cmd)) || KORT_STOP.test(cmd)) {
     // "bedankt, en hoe laat is het?" is geen afsluiting maar een nieuwe vraag: eerst het afsluiterdeel eraf.

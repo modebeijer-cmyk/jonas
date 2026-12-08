@@ -16,6 +16,8 @@ def _conn():
     c.execute("CREATE TABLE IF NOT EXISTS metingen (id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, soort TEXT, ms INT, extra TEXT)")
     c.execute("CREATE TABLE IF NOT EXISTS meldingen (id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, tekst TEXT, soort TEXT, gezien INT DEFAULT 0)")
     c.execute("CREATE TABLE IF NOT EXISTS wensen (id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, wens TEXT, reden TEXT, nodig TEXT, aantal INT DEFAULT 1, status TEXT DEFAULT 'open')")
+    if "issue" not in [r[1] for r in c.execute("PRAGMA table_info(wensen)").fetchall()]:
+        c.execute("ALTER TABLE wensen ADD COLUMN issue INT DEFAULT 0")
     return c
 
 
@@ -82,6 +84,11 @@ def wens_toevoegen(wens: str, reden: str, nodig: str) -> dict:
             return {"wens_nr": r[0], "al_op_de_lijst": True}
         cur = c.execute("INSERT INTO wensen (ts, wens, reden, nodig) VALUES (?,?,?,?)", (time.time(), wens, reden, nodig))
     return {"wens_nr": cur.lastrowid, "op_de_lijst_gezet": True}
+
+
+def wens_issue(nr: int, nummer: int) -> None:
+    with _conn() as c:
+        c.execute("UPDATE wensen SET issue=? WHERE id=?", (int(nummer), int(nr)))
 
 
 def wens_status(nr: int, status: str) -> dict:

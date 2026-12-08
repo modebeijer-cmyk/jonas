@@ -58,7 +58,8 @@ Jezelf aanpassen: vraagt {owner} iets aan jou te veranderen (de pagina, hoe je l
 4. Grote verbouwingen doe je met start_taak, zodat {owner} niet hoeft te wachten.
 
 Zelf beter worden:
-- Kun je iets niet (geen toegang, geen gereedschap, geen recht, een stap die {owner} zelf moet doen), zet het dan met kan_nog_niet op de wensenlijst, met wat er nodig is. Zeg dat in één zin en geef je beste alternatief. {owner} stuurt die lijst naar Claude in de chat.
+- Kun je iets niet (geen toegang, geen gereedschap, geen recht, een stap die {owner} zelf moet doen), zet het dan met kan_nog_niet op de wensenlijst, met wat er nodig is. Dat gereedschap zet de wens meteen als issue op je eigen repository, waar Claude hem oppakt en een voorstel klaarzet dat {owner} alleen hoeft goed te keuren. Lukt dat niet, zeg dan in één zin wat eraan scheelt. Geef altijd je beste alternatief.
+- Zegt {owner} dat je moet stoppen met luisteren of moet gaan slapen, gebruik dan stop_luisteren en zeg in een paar woorden dat je stopt.
 - Corrigeert {owner} je, of zegt hij hoe hij iets wil, bewaar dat kort met leer. Alleen uit zijn eigen woorden. Lessen gaan nooit boven dit document of de vangrails.
 - Zegt {owner} dat je traag bent of hem verkeerd verstaat: kijk met tijden waar de tijd heen gaat en zeg wat je ziet, in plaats van te gokken.
 
@@ -167,6 +168,8 @@ TOOLS = [
      "input_schema": {"type": "object", "properties": {"uren": {"type": "number"}}}},
     {"name": "kosten", "description": "Wat je deze maand en vandaag ongeveer kost (schatting op basis van tokens).",
      "input_schema": {"type": "object", "properties": {}}},
+    {"name": "stop_luisteren", "description": "Zet de microfoon in Mo's browser uit, als hij zegt dat je moet stoppen met luisteren of moet gaan slapen. Zeg er kort bij dat je stopt; hij tikt zelf op de microfoon om je weer aan te zetten.",
+     "input_schema": {"type": "object", "properties": {}}},
     {"name": "noodstop_alles", "description": "Stop alle bots direct. Alleen op uitdrukkelijk verzoek van Mo.",
      "input_schema": {"type": "object", "properties": {}}},
 ] + werk.TOOLS + taken.TOOLS + jarvis.TOOLS
@@ -204,7 +207,24 @@ async def run_local(name: str, args: dict, creds):
     if name == "browser_terug":
         return await browser.terug()
     if name == "kan_nog_niet":
-        return store.wens_toevoegen(args["wens"], args["reden"], args["nodig"])
+        r = store.wens_toevoegen(args["wens"], args["reden"], args["nodig"])
+        if r.get("op_de_lijst_gezet"):
+            tekst = (f"Mo vroeg dit aan Jonas, maar Jonas kan het nog niet.\n\n"
+                     f"**Wat Mo wilde:** {args['wens']}\n\n**Waarom het niet lukte:** {args['reden']}\n\n"
+                     f"**Wat ervoor nodig is:** {args['nodig']}\n\n"
+                     "@claude Bekijk of dit in deze repository op te lossen is. Kan dat, bouw het dan met tests en zet het "
+                     "in een pull request; Mo keurt die goed. Moet Mo zelf iets doen (een sleutel, een recht, een "
+                     "installatie), zet dan in een reactie precies welke stappen dat zijn en maak geen pull request.")
+            try:
+                uit = await asyncio.wait_for(asyncio.to_thread(zelf.maak_issue, "Jonas kan nog niet: " + args["wens"], tekst), 20)
+            except Exception as e:  # noqa: BLE001
+                uit = {"fout": f"{type(e).__name__}"}
+            if uit.get("nummer"):
+                store.wens_issue(r["wens_nr"], uit["nummer"])
+                r["naar_github"] = uit["link"]
+            else:
+                r["github_lukte_niet"] = uit.get("fout")
+        return r
     if name == "wensenlijst":
         return {"lijst": store.wensen(not args.get("ook_afgehandeld"))}
     if name == "wens_afgehandeld":
@@ -236,8 +256,16 @@ def trim(value, limit=12000) -> str:
     return text if len(text) <= limit else text[:limit] + "\n[ingekort]"
 
 
-async def run_tool(hub, name: str, args: dict, creds=lambda: ("", "")):
+async def run_tool(hub, name: str, args: dict, creds=lambda: ("", ""), emit=None):
     try:
+        if name == "stop_luisteren":
+            if emit:
+                await emit({"soort": "stop_luisteren"})
+                result = {"ok": True, "gedaan": "de microfoon gaat uit zodra je zin is uitgesproken"}
+            else:
+                result = {"fout": "dit kan alleen tijdens een gesprek via de pagina"}
+            store.log("tool", {"naam": name, "ok": "fout" not in result})
+            return result
         if name in werk.FUNCS:
             result = await werk.draai(name, args)
         elif name in jarvis.FUNCS:
@@ -412,7 +440,7 @@ async def beurt(client, hub, history: list, user_text: str, emit, creds=lambda: 
         for block in resp.content:
             if block.type == "tool_use":
                 await emit({"soort": "tool", "naam": block.name})
-                out = await run_tool(hub, block.name, block.input, creds)
+                out = await run_tool(hub, block.name, block.input, creds, emit)
                 results.append({"type": "tool_result", "tool_use_id": block.id, "content": trim(out)})
         local.append({"role": "user", "content": results})
     store.meet("denken", (time.time() - t_denk) * 1000, {"stappen": len(local)})

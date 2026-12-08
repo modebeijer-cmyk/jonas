@@ -146,6 +146,46 @@ def token_diagnose(url: str = "") -> str:
         return f"GitHub niet bereikbaar: {type(e).__name__}"
 
 
+def maak_issue(titel: str, tekst: str, labels: list | None = None) -> dict:
+    """Zet een wens als issue op de repository, zodat de Claude-actie hem kan oppakken."""
+    import urllib.error
+    import urllib.request
+    t = _token()
+    m = re.search(r"github\.com[/:]([^/]+)/([^/.]+)", _repo_url())
+    if not t or not m:
+        return {"fout": "geen GitHub-token of repository-adres"}
+    body = json.dumps({"title": titel[:250], "body": tekst[:60000], "labels": labels or ["jonas-wens"]}).encode()
+    req = urllib.request.Request(f"https://api.github.com/repos/{m.group(1)}/{m.group(2)}/issues", data=body, method="POST",
+                                 headers={"Authorization": f"Bearer {t}", "User-Agent": "jonas", "Accept": "application/vnd.github+json",
+                                          "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            d = json.loads(r.read().decode())
+        return {"nummer": d.get("number"), "link": d.get("html_url")}
+    except urllib.error.HTTPError as e:
+        if e.code in (403, 404):
+            return {"fout": "het GitHub-token mag geen issues aanmaken: zet bij het token Issues op Read and write"}
+        return {"fout": f"GitHub antwoordde {e.code}"}
+    except Exception as e:  # noqa: BLE001
+        return {"fout": f"GitHub niet bereikbaar: {type(e).__name__}"}
+
+
+def issues_recht() -> bool:
+    """Mag het token bij de issues? (lezen; schrijven blijkt pas bij het aanmaken)"""
+    import urllib.request
+    t = _token()
+    m = re.search(r"github\.com[/:]([^/]+)/([^/.]+)", _repo_url())
+    if not t or not m:
+        return False
+    req = urllib.request.Request(f"https://api.github.com/repos/{m.group(1)}/{m.group(2)}/issues?per_page=1",
+                                 headers={"Authorization": f"Bearer {t}", "User-Agent": "jonas"})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return r.status == 200
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def _zorg_voor_werkkopie() -> None:
     if (WERK / ".git").exists():
         return
