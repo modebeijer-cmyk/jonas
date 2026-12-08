@@ -121,6 +121,31 @@ def _repo_url() -> str:
         return ""
 
 
+def token_diagnose(url: str = "") -> str:
+    """Waarom werkt het GitHub-token niet? 'could not read Username' betekent: GitHub weigerde het token."""
+    import urllib.error
+    import urllib.request
+    t = _token()
+    if not t:
+        return "er staat geen GitHub-token in Instellingen"
+    m = re.search(r"github\.com[/:]([^/]+)/([^/.]+)", url or _repo_url())
+    if not m:
+        return "repository-adres onbekend"
+    req = urllib.request.Request(f"https://api.github.com/repos/{m.group(1)}/{m.group(2)}", headers={"Authorization": f"Bearer {t}", "User-Agent": "jonas"})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            rechten = json.loads(r.read().decode()).get("permissions", {})
+            return "token is geldig" + ("" if rechten.get("push") else " maar mag niet schrijven (zet Contents op Read and write)")
+    except urllib.error.HTTPError as e:
+        if e.code == 401:
+            return "GitHub weigert het token (verlopen, fout geplakt of ingetrokken): maak een nieuw token"
+        if e.code in (403, 404):
+            return f"het token heeft geen toegang tot {m.group(1)}/{m.group(2)}: kies bij het token deze repository en geef Contents Read and write"
+        return f"GitHub antwoordde {e.code}"
+    except Exception as e:  # noqa: BLE001
+        return f"GitHub niet bereikbaar: {type(e).__name__}"
+
+
 def _zorg_voor_werkkopie() -> None:
     if (WERK / ".git").exists():
         return
@@ -130,7 +155,11 @@ def _zorg_voor_werkkopie() -> None:
     WERK.parent.mkdir(parents=True, exist_ok=True)
     r = _git("clone", "--quiet", url, str(WERK), cwd=WERK.parent, net=True, timeout=180)
     if r.returncode != 0:
-        raise RuntimeError("klonen mislukt: " + _scrub(r.stderr.strip())[:300])
+        fout = _scrub(r.stderr.strip())[:200]
+        extra = ""
+        if "could not read Username" in fout or "Authentication failed" in fout or "not found" in fout:
+            extra = " | oorzaak: " + token_diagnose(url)
+        raise RuntimeError("klonen mislukt: " + fout + extra)
 
 
 def _tak() -> str:

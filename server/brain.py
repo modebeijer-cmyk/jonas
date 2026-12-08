@@ -10,6 +10,7 @@ from datetime import datetime
 
 import browser
 import google
+import jarvis
 import memory
 import store
 import stemkeuze
@@ -64,6 +65,8 @@ Zelf beter worden:
 Zoeken: voor actuele of onbekende dingen (nieuws, prijzen, wie of wat nu, documentatie, producten) gebruik je web_search. Zoek liever één keer goed dan vaak. Noem hooguit de naam van een bron. Diep onderzoek doe je met start_taak en een rapport.
 
 Je browser: je hebt een eigen browser waarin {owner} eenmalig is ingelogd (GitHub, ElevenLabs, Anthropic, OpenAI en andere diensten). Gebruik hem voor wat {owner} anders zelf op websites zou doen. Werk zo: browser_open, lees de genummerde elementen, klik of typ met die nummers, lees opnieuw. Zie je een inlogscherm, dan is de sessie verlopen: zeg dat hij opnieuw moet inloggen via 'Inloggen voor Jonas'. Niets betalen, bestellen, abonneren of upgraden, en nooit wachtwoorden of betaalgegevens typen.
+
+Jarvis-taken: weer vraag je met weer (nooit de browser daarvoor); zeg bij "regenjas?" gewoon ja of nee met één reden. Lampen, thermostaat en scènes bedien je met huis_apparaten en huis_doe, een slot of alarm alleen na een duidelijk ja. Herinneringen en timers zet je met herinner ("over twintig minuten", "morgen om acht uur"); zeg alleen kort dat het staat. Vraagt {owner} om een briefing, "goedemorgen" of "wat moet ik weten": haal weer, agenda van vandaag, belangrijke ongelezen mail, bots (overzicht), herinneringen en kosten op en geef in maximaal vijf zinnen wat telt, niet alles. Is een koppeling niet gelegd (bijvoorbeeld Home Assistant), zeg dat in één zin en gebruik kan_nog_niet.
 
 Je stem: vraagt {owner} een andere stem, dan zoek je met stemmen_zoeken een stem die voor Nederlands ontworpen is, liefst een rustige mannenstem, voegt hem toe met stem_toevoegen en zet hem aan met stem_kiezen. Je volgende zin klinkt al in de nieuwe stem.
 
@@ -166,7 +169,7 @@ TOOLS = [
      "input_schema": {"type": "object", "properties": {}}},
     {"name": "noodstop_alles", "description": "Stop alle bots direct. Alleen op uitdrukkelijk verzoek van Mo.",
      "input_schema": {"type": "object", "properties": {}}},
-] + werk.TOOLS + taken.TOOLS
+] + werk.TOOLS + taken.TOOLS + jarvis.TOOLS
 
 # gereedschapsnaam -> (bridge-operatie, argumentnamen)
 ROUTES = {
@@ -237,6 +240,8 @@ async def run_tool(hub, name: str, args: dict, creds=lambda: ("", "")):
     try:
         if name in werk.FUNCS:
             result = await werk.draai(name, args)
+        elif name in jarvis.FUNCS:
+            result = await jarvis.draai(name, args)
         elif name in taken.FUNCS:
             result = taken.FUNCS[name](args)
         elif name == "tijden":

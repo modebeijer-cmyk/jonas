@@ -13,7 +13,9 @@ from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconn
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
+import asyncio
 import brain
+import jarvis
 import google
 import taken
 import werk
@@ -27,7 +29,7 @@ LEGACY_SECRETS = Path(os.environ.get("JONAS_SECRETS", "/etc/jonas/secrets.env"))
 TOKEN_FILE = Path(os.environ.get("JONAS_TOKEN_FILE", "/var/lib/jonas/bridge_token"))
 ALLOWED = os.environ.get("JONAS_ALLOWED_LOGIN", "")
 DEV = os.environ.get("JONAS_DEV") == "1"
-KEYS = ["ANTHROPIC_API_KEY", "ELEVENLABS_API_KEY", "ELEVENLABS_VOICE_ID", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GITHUB_TOKEN"]
+KEYS = ["ANTHROPIC_API_KEY", "ELEVENLABS_API_KEY", "ELEVENLABS_VOICE_ID", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GITHUB_TOKEN", "HA_URL", "HA_TOKEN", "THUIS_PLAATS"]
 STATIC = Path(__file__).parent / "static"
 
 app = FastAPI(title="Jonas")
@@ -111,6 +113,14 @@ def client():
 
 @app.on_event("startup")
 async def _opstarten():
+    asyncio.create_task(jarvis.lus())               # herinneringen en timers
+    try:                                            # wensen die nu opgelost zijn sluiten zichzelf
+        store.wens_sluit(("weer",), "Weergereedschap bestaat nu (Open-Meteo).")
+        store.wens_sluit(("inloggen voor jonas",), "Mo heeft de knop gevonden.")
+        if browser.geinstalleerd():
+            store.wens_sluit(("browser installeren", "google/chrome"), "De browser is geïnstalleerd en Mo is ingelogd.")
+    except Exception as e:  # noqa: BLE001
+        store.log("wens_sluit_fout", str(e)[:200])
     taken.configureer(client, hub, google_creds)   # taken krijgen dezelfde toegang als een gewoon gesprek
     u = uitrol_staat()                             # heeft de uitrol een kapotte versie teruggedraaid? dan meldt Jonas dat
     if u.get("status") in ("teruggedraaid", "stuk", "mislukt-merge"):

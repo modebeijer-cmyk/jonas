@@ -112,6 +112,9 @@
       <label>Google client-ID</label><input id="k4" type="password">
       <label>Google client-geheim</label><input id="k5" type="password">
       <label>GitHub-sleutel (laat Jonas zichzelf aanpassen)</label><input id="k6" type="password" placeholder="github_pat_…">
+      <label>Woonplaats (voor het weer)</label><input id="k7" type="text" placeholder="bijv. Hoofddorp">
+      <label>Home Assistant-adres (lampen en thermostaat)</label><input id="k8" type="text" placeholder="https://… of http://100.x.x.x:8123">
+      <label>Home Assistant-token</label><input id="k9" type="password" placeholder="lang toegangstoken">
       <p><button onclick="bewaar()">Bewaren</button></p>
       <label>Bridge-token (zet dit in bridge.json op je Mac)</label>
       <input id="tok" type="text" readonly onclick="this.select()">
@@ -476,8 +479,8 @@ async function refresh() {
 async function loadSettings() { try { const s = await api('/api/settings'); $('#tok').value = s.bridge_token;
   $('#sleutels').innerHTML = Object.entries(s.sleutels).map(([k,v]) => `<small>${k}: ${v || 'niet ingesteld'}</small><br>`).join(''); } catch(e){} }
 async function bewaar() {
-  await api('/api/settings', {method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({ANTHROPIC_API_KEY:$('#k1').value, ELEVENLABS_API_KEY:$('#k2').value, ELEVENLABS_VOICE_ID:$('#k3').value, GOOGLE_CLIENT_ID:$('#k4').value, GOOGLE_CLIENT_SECRET:$('#k5').value, GITHUB_TOKEN:$('#k6').value})});
-  ['#k1','#k2','#k3','#k4','#k5','#k6'].forEach(i => $(i).value = ''); loadSettings(); refresh();
+  await api('/api/settings', {method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({ANTHROPIC_API_KEY:$('#k1').value, ELEVENLABS_API_KEY:$('#k2').value, ELEVENLABS_VOICE_ID:$('#k3').value, GOOGLE_CLIENT_ID:$('#k4').value, GOOGLE_CLIENT_SECRET:$('#k5').value, GITHUB_TOKEN:$('#k6').value, THUIS_PLAATS:$('#k7').value, HA_URL:$('#k8').value, HA_TOKEN:$('#k9').value})});
+  ['#k1','#k2','#k3','#k4','#k5','#k6','#k7','#k8','#k9'].forEach(i => $(i).value = ''); loadSettings(); refresh();
 }
 async function importeer() {
   const f = $('#imp').files[0]; if (!f) return; $('#impstatus').textContent = 'bezig…';

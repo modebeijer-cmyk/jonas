@@ -282,3 +282,9 @@ async def mo_vul(gebruiker: str, wachtwoord: str, enter: bool = True) -> str:
             await p.keyboard.press("Enter")
             await asyncio.sleep(1.0)
         return "ingevuld: " + (", ".join(gedaan) or "niets") + "; actief: " + await _actief(p)
+
+
+def geinstalleerd() -> bool:
+    """Staat de browser (Chromium van Playwright) op de server?"""
+    pad = Path(os.environ.get("PLAYWRIGHT_BROWSERS_PATH", "/var/lib/jonas/pw"))
+    return pad.exists() and any(pad.glob("chromium*"))

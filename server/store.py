@@ -90,6 +90,17 @@ def wens_status(nr: int, status: str) -> dict:
     return {"bijgewerkt": bool(n)}
 
 
+def wens_sluit(trefwoorden: tuple, reden: str = "") -> int:
+    """Sluit open wensen waar een van de trefwoorden in staat (hoofdletterongevoelig)."""
+    n = 0
+    with _conn() as c:
+        for id_, wens in c.execute("SELECT id, wens FROM wensen WHERE status='open'").fetchall():
+            if any(t.lower() in wens.lower() for t in trefwoorden):
+                c.execute("UPDATE wensen SET status='opgelost', nodig=? WHERE id=?", (reden[:300] or "opgelost", id_))
+                n += 1
+    return n
+
+
 def wensen(alleen_open: bool = True) -> list:
     with _conn() as c:
         q = "SELECT id, ts, wens, reden, nodig, aantal, status FROM wensen" + (" WHERE status='open'" if alleen_open else "") + " ORDER BY aantal DESC, id"

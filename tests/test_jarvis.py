@@ -1,0 +1,94 @@
+"""Jarvis-gereedschap: weer, huis, herinneringen, wensen sluiten."""
+import asyncio
+import importlib
+import sys
+import time
+from pathlib import Path
+
+import httpx
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "server"))
+
+
+@pytest.fixture()
+def j(tmp_path, monkeypatch):
+    monkeypatch.setenv("JONAS_DB", str(tmp_path / "j.db"))
+    monkeypatch.setenv("JONAS_SECRETS_FILE", str(tmp_path / "s.env"))
+    for m in ("store", "jarvis"):
+        sys.modules.pop(m, None)
+    import jarvis
+    return importlib.reload(jarvis)
+
+
+def test_herinnering_komt_als_melding(j):
+    import store
+    r = j.herinner("pasta eruit", over_minuten=0.01)
+    assert r["ok"]
+    assert j.herinneringen()["open"][0]["tekst"] == "pasta eruit"
+    assert j.verwerk_vervallen() == 0
+    time.sleep(0.8)
+    assert j.verwerk_vervallen() == 1
+    assert store.open_meldingen()[0]["tekst"] == "Herinnering: pasta eruit"
+    assert j.herinneringen()["open"] == []
+
+
+def test_herinnering_tijdstip_en_verleden(j):
+    assert j.herinner("x", om="23:59")["ok"]
+    assert "fout" in j.herinner("x", om="2020-01-01T10:00")
+    nr = j.herinner("weg", over_minuten=60)["nr"]
+    assert j.herinnering_weg(nr)["ok"]
+
+
+def test_huis_zonder_koppeling_zegt_het_duidelijk(j):
+    r = asyncio.run(j.huis_doe("aan", "woonkamer"))
+    assert "Home Assistant is nog niet gekoppeld" in r["fout"]
+    assert "fout" in asyncio.run(j.huis_apparaten())
+
+
+def test_huis_aan_dimmen_en_slot_vraagt_bevestiging(j, monkeypatch, tmp_path):
+    (tmp_path / "s.env").write_text("HA_URL=http://ha.test:8123\nHA_TOKEN=abc\n")
+    staten = [{"entity_id": "light.woonkamer", "state": "off", "attributes": {"friendly_name": "Woonkamer"}},
+              {"entity_id": "light.keuken", "state": "on", "attributes": {"friendly_name": "Keuken", "brightness": 255}},
+              {"entity_id": "lock.voordeur", "state": "locked", "attributes": {"friendly_name": "Voordeur"}}]
+    gebeurd = []
+
+    def handler(req: httpx.Request):
+        if req.method == "GET":
+            assert req.headers["authorization"] == "Bearer abc"
+            return httpx.Response(200, json=staten)
+        gebeurd.append((req.url.path, req.content))
+        return httpx.Response(200, json=[])
+
+    echt = httpx.AsyncClient
+    monkeypatch.setattr(j.httpx, "AsyncClient", lambda **kw: echt(transport=httpx.MockTransport(handler), **kw))
+    r = asyncio.run(j.huis_doe("dimmen", "woonkamer", helderheid_pct=30))
+    assert r["ok"] and gebeurd[-1][0] == "/api/services/light/turn_on" and b'"brightness_pct":30' in gebeurd[-1][1]
+    assert asyncio.run(j.huis_doe("uit", "keuken"))["gedaan"] == "light/turn_off"
+    r = asyncio.run(j.huis_doe("openen", "voordeur"))
+    assert "bevestigd=true" in r["fout"] and len(gebeurd) == 2
+    assert asyncio.run(j.huis_doe("openen", "voordeur", bevestigd=True))["ok"]
+    lijst = asyncio.run(j.huis_apparaten(zoek="keuken"))
+    assert lijst["apparaten"][0]["helderheid_pct"] == 100
+
+
+def test_weer_leest_open_meteo(j, monkeypatch):
+    def handler(req: httpx.Request):
+        if "geocoding" in req.url.host:
+            return httpx.Response(200, json={"results": [{"name": "Hoofddorp", "latitude": 52.3, "longitude": 4.7}]})
+        return httpx.Response(200, json={
+            "current": {"temperature_2m": 6.1, "apparent_temperature": 3.0, "precipitation": 0.0, "weather_code": 3, "wind_speed_10m": 20},
+            "daily": {"time": ["2026-12-09"], "weather_code": [61], "temperature_2m_max": [8], "temperature_2m_min": [3],
+                      "precipitation_sum": [4.2], "precipitation_probability_max": [80], "wind_speed_10m_max": [30]}})
+    echt = httpx.AsyncClient
+    monkeypatch.setattr(j.httpx, "AsyncClient", lambda **kw: echt(transport=httpx.MockTransport(handler), **kw))
+    r = asyncio.run(j.weer())
+    assert r["plaats"] == "Hoofddorp" and r["dagen"][0]["weer"] == "lichte regen" and r["dagen"][0]["regenkans_pct"] == 80
+
+
+def test_wensen_sluiten_op_trefwoord(j):
+    import store
+    store.wens_toevoegen("Weersverwachting voor morgen opvragen", "geen tool", "weertool")
+    store.wens_toevoegen("Stemmen bekijken en wisselen", "recht", "recht aanzetten")
+    assert store.wens_sluit(("weer",), "gebouwd") == 1
+    assert [w["wens"] for w in store.wensen()] == ["Stemmen bekijken en wisselen"]
