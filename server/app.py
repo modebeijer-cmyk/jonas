@@ -663,12 +663,17 @@ async def ask(request: Request):
     prompt += SPRAAK_HINT
     beelden = [{"type": str(b.get("type", "image/jpeg")), "data": str(b.get("data", ""))[:8_000_000]}
                for b in (body.get("beelden") or [])][:4]
+    _bezig["beurten"] += 1
     try:
         answer = await brain.beurt(client(), hub, history, prompt, stil, google_creds, beelden=beelden)
     except HTTPException as e:
         answer = str(e.detail)
     except Exception as e:  # noqa: BLE001
-        answer = f"Er ging iets mis: {str(e)[:200]}"
+        answer = f"Er ging iets mis: {type(e).__name__}: {str(e)[:300]}"
+        store.log("beurt_fout", answer[:500])
+    finally:
+        _bezig["beurten"] = max(0, _bezig["beurten"] - 1)
+        _bezig["laatst"] = time.time()
     store.log("gesprek", {"mo": text[:300], "jonas": answer[:300], "via": "ask:" + onderwerp})
     return {"antwoord": answer}
 
