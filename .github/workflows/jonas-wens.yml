@@ -83,6 +83,18 @@ jobs:
             exit 1
           fi
 
+      - name: Bijwerken naar de nieuwste main
+        if: steps.werk.outputs.nieuw == 'ja'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch origin main
+          if ! git rebase origin/main; then
+            git rebase --abort || true
+            gh issue comment "${{ github.event.issue.number }}" --body "Niet live gezet: in de tussentijd is er iets anders aan dezelfde code veranderd en dat botst. Zeg het nog een keer tegen Jonas, dan begin ik opnieuw op de nieuwste versie."
+            exit 1
+          fi
+
       - name: Tests moeten groen zijn
         if: steps.werk.outputs.nieuw == 'ja'
         run: python -m pytest -q tests
@@ -92,7 +104,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          git push origin HEAD:main
+          for poging in 1 2 3; do            # main kan net verschoven zijn: opnieuw erbovenop en nog eens proberen
+            if git push origin HEAD:main; then gelukt=ja; break; fi
+            git fetch origin main && git rebase origin/main || { git rebase --abort || true; break; }
+            sleep 5
+          done
+          if [ "${gelukt:-nee}" != "ja" ]; then
+            gh issue comment "${{ github.event.issue.number }}" --body "Niet live gezet: main bleef verschuiven terwijl ik bezig was. Vraag het Jonas zo nog een keer."
+            exit 1
+          fi
           SHA=$(git rev-parse --short HEAD)
           gh issue comment "${{ github.event.issue.number }}" --body "Gebouwd en live gezet als \`$SHA\`. De tests zijn groen. Jonas haalt het binnen vijf minuten op; start hij daarna niet goed op, dan draait de server vanzelf terug."
           gh issue close "${{ github.event.issue.number }}"
