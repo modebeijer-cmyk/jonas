@@ -28,3 +28,5 @@ Anthropic-sleutel, en installeer de bridge op de Mac met `bridge/install_bridge_
 
 ## Nog niet gebouwd
 Stem (laptop en iPhone), tweede brein (mail, agenda, geschiedenis, bedrijfsdata), proactief handelen en de Windows-bridge.
+
+Wens-lus getest en werkend.
