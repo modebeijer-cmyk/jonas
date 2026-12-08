@@ -17,6 +17,10 @@ jobs:
     if: >-
       (github.event_name == 'issues' && contains(github.event.issue.labels.*.name, 'jonas-wens')) ||
       (github.event_name == 'issue_comment' && contains(github.event.comment.body, '@claude'))
+    # opened + labeled komen vlak na elkaar binnen voor dezelfde wens: één bouwbeurt is genoeg
+    concurrency:
+      group: jonas-wens-${{ github.event.issue.number }}-${{ github.event_name }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
