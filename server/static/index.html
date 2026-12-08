@@ -78,6 +78,9 @@
     <form id="f"><input id="t" type="text" placeholder="Zeg of typ iets tegen Jonas…" autocomplete="off"><button>Stuur</button></form>
   </section>
   <aside>
+    <h2>Nog te doen</h2>
+    <div class="card"><small id="todoinfo">laden…</small><div id="todo"></div>
+      <p><button type="button" onclick="todoLijst()">Opnieuw controleren</button></p></div>
     <h2>Bots</h2><div id="bots">laden…</div>
     <h2>Verbruik deze maand</h2><div id="use" class="card"><small>…</small></div>
     <h2>Inloggen voor Jonas</h2>
@@ -104,7 +107,7 @@
     <div class="card"><small id="wensinfo">laden…</small>
       <p><button type="button" onclick="kopieerWensen()">Kopieer voor Claude</button></p></div>
     <h2>Instellingen</h2>
-    <details><summary>Sleutels en bridge</summary>
+    <details id="sleutelvak"><summary>Sleutels en bridge</summary>
       <div id="sleutels"></div>
       <label>Anthropic-sleutel</label><input id="k1" type="password" placeholder="sk-ant-…">
       <label>ElevenLabs-sleutel</label><input id="k2" type="password">
@@ -512,6 +515,38 @@ function bTyp(enter) { const t = $('#btekst').value; $('#btekst').value = ''; bP
 function bToets(k) { bPost({soort: 'toets', toets: k}); }
 async function wensen() { try { const w = await api('/api/wensenlijst'); window.__wensen = w.markdown; $('#wensinfo').textContent = w.aantal ? w.aantal + ' dingen die ik nog niet kan' : 'Niets openstaand'; } catch (e) {} }
 async function kopieerWensen() { await wensen(); try { await navigator.clipboard.writeText(window.__wensen || ''); $('#wensinfo').textContent = 'Gekopieerd. Plak het in de chat met Claude.'; } catch (e) { $('#wensinfo').textContent = 'Kopiëren lukte niet; selecteer de tekst: ' + (window.__wensen || '').slice(0, 200); } }
+async function todoLijst() {
+  try {
+    const t = await api('/api/todo');
+    window.__todo = t.punten;
+    $('#todo').innerHTML = t.punten.map(p => {
+      const ok = p.staat === 'klaar';
+      const knoppen = ok ? '' : `<br><button type="button" onclick="todoGa(${p.nr})">${p.knop}</button>`
+        + (p.ook_doel ? ` <button type="button" onclick="todoVeld('${p.ook_doel}')">Vul het hier in</button>` : '');
+      return `<div style="padding:7px 0;border-top:1px solid var(--line)">
+        <b style="color:${ok ? '#8fd694' : '#ffb4a8'}">${ok ? '✓' : '○'} ${p.nr}. ${p.titel}</b><br>
+        <small>${p.wat}</small><br><small style="color:var(--dim)">${p.detail}</small>${knoppen}</div>`;
+    }).join('');
+    $('#todoinfo').textContent = t.open ? t.open + ' van de ' + t.punten.length + ' punten staan nog open' : 'Alles staat goed';
+  } catch (e) { $('#todoinfo').textContent = 'Controle mislukte: ' + (e.message || e); }
+}
+function todoVeld(doel) {
+  const d = $('#sleutelvak'); if (d) d.open = true;
+  const el = $(doel);
+  if (el) { el.scrollIntoView({behavior: 'smooth', block: 'center'}); setTimeout(() => { try { el.focus(); } catch (e) {} }, 400); }
+}
+function todoGa(nr) {
+  const p = (window.__todo || []).find(x => x.nr === nr); if (!p) return;
+  if (p.commando) {
+    navigator.clipboard.writeText(p.commando).then(
+      () => { $('#todoinfo').textContent = 'Gekopieerd. Plak het in de terminal waar root@jonas staat.'; },
+      () => { $('#todoinfo').textContent = p.commando; });
+    return;
+  }
+  if (p.url) { window.open(p.url, '_blank', 'noopener'); return; }
+  if (p.doel === '#bpaneel') { browserPaneel(); $('#bpaneel').scrollIntoView({behavior: 'smooth', block: 'center'}); return; }
+  if (p.doel) todoVeld(p.doel);
+}
 async function gstatus() { try { const h = await api('/api/health'); $('#gstatus').textContent = (h.google_gekoppeld ? 'Google gekoppeld' : 'Google nog niet gekoppeld') + ' · ' + h.geheugen_gesprekken + ' gesprekken in het geheugen'; } catch(e){} }
 async function noodstop() { if (!confirm('Alle bots stoppen?')) return; try { const r = await api('/api/noodstop', {method:'POST'}); add('jonas', 'Noodstop uitgevoerd. ' + JSON.stringify(r.resultaat).slice(0,300)); } catch(e) { add('jonas', 'Noodstop mislukt: ' + e.message); } }
 async function opheffen() { try { const r = await api('/api/noodstop/opheffen', {method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({bot:$('#nbot').value.trim(), zin:$('#nzin').value})}); add('jonas', 'Opgeheven: ' + JSON.stringify(r.resultaat)); } catch(e) { add('jonas', e.message); } }
@@ -545,8 +580,8 @@ async function tijdenKaart() {
     $('#tijden').innerHTML = regels.join('<br>') || '<small>nog niets gemeten</small>';
   } catch (e) {}
 }
-refresh(); loadSettings(); gstatus(); wensen(); rapportenLijst(); tijdenKaart(); meldingen();
-setInterval(refresh, 15000); setInterval(wensen, 60000); setInterval(meldingen, 8000); setInterval(tijdenKaart, 30000);
+refresh(); loadSettings(); gstatus(); wensen(); todoLijst(); rapportenLijst(); tijdenKaart(); meldingen();
+setInterval(refresh, 15000); setInterval(wensen, 60000); setInterval(todoLijst, 120000); setInterval(meldingen, 8000); setInterval(tijdenKaart, 30000);
 </script>
 </body>
 </html>

@@ -171,6 +171,28 @@ async def huis_doe(actie: str, apparaat: str = "", helderheid_pct: int | None = 
     return {"ok": True, "apparaat": eid, "gedaan": "/".join(dienst)}
 
 
+async def ha_check() -> tuple[str, str]:
+    """Staat Home Assistant goed ingesteld? Voor de lijst 'nog te doen'."""
+    ha = _ha()
+    if not ha:
+        return "open", "adres en token zijn nog niet ingevuld"
+    try:
+        async with httpx.AsyncClient(timeout=8) as h:
+            r = await h.get(ha[0] + "/api/", headers=ha[1])
+        if r.status_code == 401:
+            return "open", "het token wordt geweigerd; maak een nieuw token aan"
+        if r.status_code >= 400:
+            return "open", f"Home Assistant antwoordde {r.status_code}"
+        n = await huis_apparaten()
+        return "klaar", f"verbonden, {n.get('totaal', 0)} apparaten gevonden"
+    except Exception as e:  # noqa: BLE001
+        return "open", f"niet bereikbaar ({type(e).__name__}); staat Tailscale op die machine?"
+
+
+def ha_url() -> str:
+    return _geheim("HA_URL").rstrip("/")
+
+
 # ---------- herinneringen en timers ----------
 def _tabel() -> None:
     with store._conn() as c:  # noqa: SLF001

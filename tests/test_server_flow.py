@@ -322,3 +322,18 @@ def test_beelden_gaan_als_plaatje_mee(srv):
     asyncio.run(brain.beurt(FakeClient, object(), [], "wat zie je?", emit, beelden=[{"type": "image/jpeg", "data": "QUJD"}]))
     soorten = [b["type"] for b in gezien["inhoud"]]
     assert soorten == ["image", "text"]
+
+
+def test_todo_lijst_noemt_elk_punt_met_staat(srv, monkeypatch):
+    monkeypatch.setenv("GITHUB_TOKEN", "")
+    c = TestClient(srv.app)
+    r = c.get("/api/todo")
+    assert r.status_code == 200
+    d = r.json()
+    assert [p["nr"] for p in d["punten"]] == [1, 2, 3, 4, 5, 6]
+    assert all(p["staat"] in ("klaar", "open") and p["knop"] and p["detail"] for p in d["punten"])
+    assert d["open"] == sum(1 for p in d["punten"] if p["staat"] != "klaar")
+    woonplaats = d["punten"][0]
+    assert woonplaats["staat"] == "open" and woonplaats["doel"] == "#k7"
+    srv.write_secrets({"THUIS_PLAATS": "Hoofddorp"})
+    assert c.get("/api/todo").json()["punten"][0]["staat"] == "klaar"

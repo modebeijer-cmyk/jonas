@@ -117,6 +117,7 @@ async def _opstarten():
     try:                                            # wensen die nu opgelost zijn sluiten zichzelf
         store.wens_sluit(("weer",), "Weergereedschap bestaat nu (Open-Meteo).")
         store.wens_sluit(("inloggen voor jonas",), "Mo heeft de knop gevonden.")
+        import browser
         if browser.geinstalleerd():
             store.wens_sluit(("browser installeren", "google/chrome"), "De browser is geïnstalleerd en Mo is ingelogd.")
     except Exception as e:  # noqa: BLE001
@@ -244,6 +245,70 @@ async def browser_mo(request: Request):
         store.log("browser_fout", f"{b.get('soort')}: {type(e).__name__}: {str(e)[:300]}")
         raise HTTPException(503, f"{type(e).__name__}: {str(e)[:200]}")
     return {"ok": True, "info": info}
+
+
+async def _todo_items() -> list:
+    import browser
+    import stemkeuze
+    import zelf
+    sec = read_secrets()
+
+    async def eleven():
+        if not sec.get("ELEVENLABS_API_KEY"):
+            return "open", "er is nog geen ElevenLabs-sleutel ingevuld"
+        try:
+            await asyncio.wait_for(stemkeuze.eigen(), 10)
+            return "klaar", "de sleutel mag stemmen lezen"
+        except Exception as e:  # noqa: BLE001
+            return "open", str(e)[:150]
+
+    async def github():
+        try:
+            t = await asyncio.wait_for(asyncio.to_thread(zelf.token_diagnose), 10)
+        except Exception as e:  # noqa: BLE001
+            t = f"controle mislukte ({type(e).__name__})"
+        return ("klaar" if t == "token is geldig" else "open"), t
+
+    (el_s, el_d), (gh_s, gh_d), (ha_s, ha_d) = await asyncio.gather(eleven(), github(), jarvis.ha_check())
+    uitrol_klaar = UITROL.exists() or Path("/var/lib/jonas/uitrol.log").exists()
+    hu = jarvis.ha_url()
+    return [
+        {"nr": 1, "titel": "Woonplaats voor het weer",
+         "wat": "Vul je woonplaats in, anders gebruikt Jonas Hoofddorp.",
+         "staat": "klaar" if sec.get("THUIS_PLAATS") else "open",
+         "detail": sec.get("THUIS_PLAATS") or "nog leeg", "doel": "#k7", "knop": "Ga naar het veld"},
+        {"nr": 2, "titel": "ElevenLabs: recht Voices",
+         "wat": "Open de sleutel, zet Voices op 'Read and write' en Text to Speech aan, en sla op.",
+         "staat": el_s, "detail": el_d,
+         "url": "https://elevenlabs.io/app/settings/api-keys", "knop": "Open ElevenLabs-sleutels"},
+        {"nr": 3, "titel": "GitHub-token",
+         "wat": "Open het token, kies deze repository en zet Contents op 'Read and write'.",
+         "staat": gh_s, "detail": gh_d,
+         "url": "https://github.com/settings/personal-access-tokens", "knop": "Open GitHub-tokens"},
+        {"nr": 4, "titel": "Home Assistant voor de lampen",
+         "wat": ("Maak in je profiel onderaan een long-lived token en vul dat hier in."
+                 if hu else "Nog niet nodig als je geen Home Assistant hebt. Anders: installeer het thuis, zet Tailscale erop, en vul adres en token in."),
+         "staat": ha_s, "detail": ha_d,
+         "url": (hu + "/profile/security") if hu else "https://www.home-assistant.io/installation/",
+         "knop": "Open Home Assistant" if hu else "Lees hoe je het installeert", "ook_doel": "#k8"},
+        {"nr": 5, "titel": "Uitrol met terugdraaien",
+         "wat": "Eenmalig als root op de server, zodat Jonas zichzelf veilig live kan zetten.",
+         "staat": "klaar" if uitrol_klaar else "open",
+         "detail": "staat geïnstalleerd" if uitrol_klaar else "nog niet gedraaid",
+         "commando": "sudo bash /opt/jonas/deploy/install-update.sh", "knop": "Kopieer het commando"},
+        {"nr": 6, "titel": "Jonas' eigen browser",
+         "wat": "Log eenmalig in bij GitHub, ElevenLabs, Anthropic en OpenAI in Jonas' browser.",
+         "staat": "klaar" if browser.geinstalleerd() else "open",
+         "detail": "browser staat klaar" if browser.geinstalleerd() else "browser nog niet geïnstalleerd",
+         "doel": "#bpaneel", "knop": "Open het inlogpaneel"},
+    ]
+
+
+@app.get("/api/todo")
+async def todo(request: Request):
+    need_user(request)
+    lijst = await _todo_items()
+    return {"punten": lijst, "open": sum(1 for x in lijst if x["staat"] != "klaar")}
 
 
 @app.get("/api/wensenlijst")
