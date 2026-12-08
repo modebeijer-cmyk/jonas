@@ -203,11 +203,12 @@ async def browser_mo(request: Request):
     need_user(request)
     import browser
     b = await request.json()
+    info = ""
     try:
         if b.get("soort") == "klik":
-            await browser.mo_klik(b["x"], b["y"])
+            info = await browser.mo_klik(b["x"], b["y"])
         elif b.get("soort") == "typ":
-            await browser.mo_typ(str(b.get("tekst", ""))[:300], bool(b.get("enter")))
+            info = await browser.mo_typ(str(b.get("tekst", ""))[:300], bool(b.get("enter")))
         elif b.get("soort") == "toets":
             await browser.mo_toets(str(b.get("toets", ""))[:30])
         elif b.get("soort") == "ga":
@@ -219,7 +220,7 @@ async def browser_mo(request: Request):
     except Exception as e:  # noqa: BLE001
         store.log("browser_fout", f"{b.get('soort')}: {type(e).__name__}: {str(e)[:300]}")
         raise HTTPException(503, f"{type(e).__name__}: {str(e)[:200]}")
-    return {"ok": True}
+    return {"ok": True, "info": info}
 
 
 @app.get("/api/wensenlijst")

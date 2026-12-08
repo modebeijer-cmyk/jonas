@@ -211,19 +211,32 @@ async def beeld_jpeg() -> bytes:
         return await p.screenshot(type="jpeg", quality=60)
 
 
-async def mo_klik(x: float, y: float) -> None:
+async def _actief(p) -> str:
+    """Welk veld heeft nu de focus? Zo ziet Mo of zijn tik of typen echt aankomt."""
+    try:
+        return await p.evaluate("""() => { const e = document.activeElement; if (!e || e === document.body) return 'geen veld actief';
+            const t = (e.getAttribute('aria-label') || e.placeholder || e.name || e.id || '').slice(0, 40);
+            return e.tagName.toLowerCase() + (e.type ? ' (' + e.type + ')' : '') + (t ? ' "' + t + '"' : '') + (e.type === 'password' ? '' : (e.value ? ', ' + e.value.length + ' tekens erin' : ', leeg')); }""")
+    except Exception:  # noqa: BLE001
+        return "onbekend"
+
+
+async def mo_klik(x: float, y: float) -> str:
     async with _slot:
         p = await _start()
         await p.mouse.click(float(x), float(y))
         await asyncio.sleep(0.3)
+        return "getikt; actief: " + await _actief(p)
 
 
-async def mo_typ(tekst: str, enter: bool = False) -> None:
+async def mo_typ(tekst: str, enter: bool = False) -> str:
     async with _slot:
         p = await _start()
         await p.keyboard.type(tekst, delay=20)
         if enter:
             await p.keyboard.press("Enter")
+            await asyncio.sleep(0.5)
+        return f"{len(tekst)} tekens getypt; actief: " + await _actief(p)
 
 
 async def mo_toets(toets_: str) -> None:

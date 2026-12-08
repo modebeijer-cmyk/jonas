@@ -92,7 +92,7 @@
           <button type="button" onclick="bSnel('https://platform.openai.com/login')">OpenAI</button>
         </div>
         <div id="bfout" style="color:#ffb4a8;font-size:13px;margin-bottom:6px;display:none"></div>
-        <img id="bbeeld" style="width:100%;border:1px solid var(--line);border-radius:8px;cursor:crosshair" alt="browser">
+        <div style="position:relative"><img id="bbeeld" onclick="bTik(event)" style="width:100%;display:block;border:1px solid var(--line);border-radius:8px;cursor:pointer;-webkit-tap-highlight-color:transparent" alt="browser"><span id="bstip" style="position:absolute;width:18px;height:18px;margin:-9px 0 0 -9px;border:2px solid #ff4d4d;border-radius:50%;pointer-events:none;display:none"></span></div>
         <div style="display:flex;gap:6px;margin-top:6px"><input id="btekst" type="text" placeholder="typ hier (ook wachtwoord)" autocomplete="off" style="font-size:13px"><button type="button" onclick="bTyp(false)">Typ</button><button type="button" onclick="bTyp(true)">Typ + Enter</button></div>
         <div style="margin-top:6px"><button type="button" onclick="bToets('Enter')">Enter</button> <button type="button" onclick="bToets('Tab')">Tab</button> <button type="button" onclick="bToets('Backspace')">Wis</button> <button type="button" onclick="browserPaneel(true)">Sluit</button></div>
       </div></div>
@@ -491,14 +491,20 @@ function browserPaneel(sluit) {
 function bFout(t) { const e = $('#bfout'); e.textContent = t || ''; e.style.display = t ? 'block' : 'none'; }
 async function bPost(o) {
   bFout(o.soort === 'ga' ? 'bezig met openen…' : '');
-  try { await api('/api/browser/mo', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(o)}); bFout(''); }
-  catch (e) { bFout('Mislukt: ' + (e.message || e)); }
+  try {
+    const j = await api('/api/browser/mo', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(o)});
+    bFout(j.info ? '✓ ' + j.info : '');
+  } catch (e) { bFout('Mislukt: ' + (e.message || e)); }
+}
+function bTik(e) {
+  const i = e.currentTarget, r = i.getBoundingClientRect(), s = $('#bstip');
+  s.style.left = (e.clientX - r.left) + 'px'; s.style.top = (e.clientY - r.top) + 'px'; s.style.display = 'block'; setTimeout(() => { s.style.display = 'none'; }, 1500);
+  bPost({soort: 'klik', x: (e.clientX - r.left) / r.width * 1280, y: (e.clientY - r.top) / r.height * 800});
 }
 function bSnel(u) { $('#burl').value = u; bGa(); }
 function bGa() { bPost({soort: 'ga', url: $('#burl').value.trim()}); }
 function bTyp(enter) { const t = $('#btekst').value; $('#btekst').value = ''; bPost({soort: 'typ', tekst: t, enter}); }
 function bToets(k) { bPost({soort: 'toets', toets: k}); }
-document.addEventListener('click', e => { if (e.target.id !== 'bbeeld') return; const r = e.target.getBoundingClientRect(); bPost({soort: 'klik', x: (e.clientX - r.left) / r.width * 1280, y: (e.clientY - r.top) / r.height * 800}); });
 async function wensen() { try { const w = await api('/api/wensenlijst'); window.__wensen = w.markdown; $('#wensinfo').textContent = w.aantal ? w.aantal + ' dingen die ik nog niet kan' : 'Niets openstaand'; } catch (e) {} }
 async function kopieerWensen() { await wensen(); try { await navigator.clipboard.writeText(window.__wensen || ''); $('#wensinfo').textContent = 'Gekopieerd. Plak het in de chat met Claude.'; } catch (e) { $('#wensinfo').textContent = 'Kopiëren lukte niet; selecteer de tekst: ' + (window.__wensen || '').slice(0, 200); } }
 async function gstatus() { try { const h = await api('/api/health'); $('#gstatus').textContent = (h.google_gekoppeld ? 'Google gekoppeld' : 'Google nog niet gekoppeld') + ' · ' + h.geheugen_gesprekken + ' gesprekken in het geheugen'; } catch(e){} }
