@@ -77,7 +77,9 @@ def test_volledige_keten_zelf_live(zelf):
     finally:
         os.environ["GITHUB_TOKEN"] = ""
     assert out["live"]
-    log = subprocess.run(["git", "log", "--format=%s", "-n", "1", "main"], cwd=zelf.kaal, capture_output=True, text=True).stdout
+    # --git-dir in plaats van cwd: met safe.bareRepository=explicit (zoals op de CI-runner) weigert git anders de kale repo
+    log = subprocess.run(["git", "--git-dir", str(zelf.kaal), "log", "--format=%s", "-n", "1", "main"],
+                         capture_output=True, text=True).stdout
     assert log.startswith("Jonas: titel aangepast")
     # terugdraaien kan alleen op verzoek
     zelf.zet_beurt("wat is de tijd")
