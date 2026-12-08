@@ -67,15 +67,17 @@ def test_microfoon_blijft_uit_na_herladen(bladzijde):
     pg.evaluate("document.querySelector('#mic').click()")          # Mo zet hem zelf uit
     assert pg.evaluate("listening") is False
     assert pg.evaluate("localStorage.getItem('jonas_luisteren')") == "0"
-    assert pg.evaluate("document.querySelector('#start').style.display") == "flex"
+    assert pg.evaluate("document.querySelector('#start').style.display") == "none", "het tik-scherm mag de pagina niet blokkeren"
+    assert pg.evaluate("document.querySelector('#t').disabled") is False          # typen moet gewoon kunnen
 
     pg.goto(url)                                                    # de pagina herlaadt bij een nieuwe versie
     pg.wait_for_function("typeof zetLuisteren === 'function'", timeout=15000)
     pg.wait_for_timeout(1200)
     assert pg.evaluate("listening") is False, "de microfoon ging na het herladen weer uit zichzelf aan"
-    assert "Luisteren staat uit" in pg.evaluate("document.querySelector('#starttxt').textContent")
+    assert "Luisteren staat uit" in pg.evaluate("document.querySelector('#orbtxt').textContent + document.querySelector('#antwoord').textContent")
+    assert pg.evaluate("document.querySelector('#start').style.display") == "none"
 
-    pg.evaluate("document.querySelector('#start').click()")         # en weer aan als Mo dat wil
+    pg.evaluate("document.querySelector('#mic').click()")           # en weer aan als Mo dat wil
     pg.wait_for_function("listening === true", timeout=10000)
     assert pg.evaluate("localStorage.getItem('jonas_luisteren')") == "1"
 

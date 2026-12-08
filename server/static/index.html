@@ -450,9 +450,12 @@ if (window.Live) Live.partieel = t => { if (t && !bezig) $('#gehoord').textConte
 // microfoon niet uit zichzelf weer aangaan. Dat is wat hij "hij zet hem zelf weer aan" noemde.
 function luisterWens(aan) { try { localStorage.setItem('jonas_luisteren', aan ? '1' : '0'); } catch (e) {} }
 function luisterWensAan() { try { return localStorage.getItem('jonas_luisteren') !== '0'; } catch (e) { return true; } }
-function toonUitScherm(tekst) {
-  $('#start').style.display = 'flex';
-  $('#starttxt').textContent = tekst || 'Luisteren staat uit. Tik om Jonas weer te laten luisteren.';
+// Luisteren staat uit omdat Mo dat wil: geen scherm eroverheen, want dan kan hij ook niet meer
+// typen of bij het overzicht. De bol zegt het, en de microfoonknop zet hem weer aan.
+function toonUitScherm() {
+  $('#start').style.display = 'none';
+  zetAntwoord('Luisteren staat uit. Tik op Mic als ik weer moet luisteren.');
+  toestand();
 }
 
 async function haalVastAchterElkaar() {
@@ -481,7 +484,6 @@ if (luisterWensAan()) {
   setTimeout(() => { if (!Oor.actief) { $('#start').style.display = 'flex'; } }, 2500);   // geen toestemming of tik nodig
 } else {
   toonUitScherm();
-  toestand();
 }
 document.addEventListener('visibilitychange', async () => { if (!document.hidden && listening && navigator.wakeLock && !wl) { try { wl = await navigator.wakeLock.request('screen'); } catch (e) {} } });
 
