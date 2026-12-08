@@ -362,3 +362,77 @@ def test_wens_knop_stuurt_naar_claude_en_toont_de_link(srv, monkeypatch):
     assert r.status_code == 409 and "issues aanmaken" in r.json()["detail"]
     c.post(f"/api/wensen/{nr2}/afwijzen")
     assert [x["wens"] for x in c.get("/api/wensenlijst").json()["wensen"]] == ["Lampen dimmen"]
+
+
+def test_systeemtekst_en_gereedschap_staan_vast_tijdens_een_beurt(srv, monkeypatch):
+    """De tijd in de systeemtekst en een nieuwe les mogen een lopende beurt niet breken:
+    anders klopt de handtekening van een denkblok niet meer en weigert het model alles."""
+    import asyncio
+    import brain
+    import store
+
+    class Blok:
+        def __init__(self, **kw):
+            self.__dict__.update(kw)
+
+    class Usage:
+        input_tokens = output_tokens = 1
+
+    gezien = []
+
+    class Nep:
+        class messages:
+            @staticmethod
+            async def create(**kw):
+                gezien.append((kw["system"], len(kw["tools"])))
+                store.les_toevoegen("tussendoor geleerd")        # verandert de systeemtekst
+                brain.nu_tekst = lambda: "\n\nVandaag is het een andere minuut."
+                if len(gezien) == 1:
+                    return Blok(content=[Blok(type="tool_use", id="t1", name="lessen", input={}),
+                                         Blok(type="thinking", thinking="x")],
+                                stop_reason="tool_use", usage=Usage())
+                return Blok(content=[Blok(type="text", text="klaar")], stop_reason="end_turn", usage=Usage())
+
+    echt = brain.nu_tekst
+    try:
+        uit = asyncio.run(brain.beurt(Nep(), None, [], "doe iets", lambda e: _niets()))
+    finally:
+        brain.nu_tekst = echt
+    assert uit == "klaar"
+    assert len(gezien) == 2 and gezien[0] == gezien[1]           # zelfde systeemtekst, zelfde gereedschap
+
+
+async def _niets(*a, **kw):
+    return None
+
+
+def test_denkblok_met_oude_handtekening_wordt_weggehaald_en_opnieuw_geprobeerd(srv):
+    import asyncio
+    import brain
+
+    class Usage:
+        input_tokens = output_tokens = 1
+
+    class Blok:
+        def __init__(self, **kw):
+            self.__dict__.update(kw)
+
+    pogingen = []
+
+    class Nep:
+        class messages:
+            @staticmethod
+            async def create(**kw):
+                pogingen.append(kw["messages"])
+                if len(pogingen) == 1:
+                    raise RuntimeError("Error code: 400 - Invalid `signature` in `thinking` block. "
+                                       "The block is bound to a different conversation.")
+                return Blok(content=[Blok(type="text", text="gelukt")], stop_reason="end_turn", usage=Usage())
+
+    local = [{"role": "user", "content": "hoi"},
+             {"role": "assistant", "content": [{"type": "thinking", "thinking": "x"}, {"type": "text", "text": "ja"}]},
+             {"role": "user", "content": "ga door"}]
+    resp = asyncio.run(brain._vraag_model(Nep(), local))
+    assert resp.content[0].text == "gelukt"
+    assert any(b.get("type") == "thinking" for b in pogingen[0][1]["content"])
+    assert all(b.get("type") != "thinking" for b in pogingen[1][1]["content"])

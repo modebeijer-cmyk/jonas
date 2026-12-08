@@ -173,7 +173,7 @@ function gesprekOpen() { gesprekTot = Date.now() + GESPREK_MS; }
 let sluitNa = false, env = [], spraakId = 0;   // spraakId: elke onderbreking maakt lopende (nog ladende) spraak ongeldig
 let spreekStart = 0;
 function klaarMetSpreken() { spreekt = false; Oor.spreekt = false; env = []; if (sluitNa) { sluitNa = false; gesprekTot = 0; } else gesprekOpen();
-  if (stopNaSpreken) { stopNaSpreken = false; zetLuisteren(false); zetAntwoord('Luisteren staat uit. Tik op de microfoon als ik weer moet luisteren.'); } }
+  if (stopNaSpreken) { stopNaSpreken = false; luisterWens(false); zetLuisteren(false); toonUitScherm(); zetAntwoord('Luisteren staat uit. Tik op de microfoon als ik weer moet luisteren.'); } }
 
 // Volume-omhullende van het antwoord (voor de bol), los van het afspelen berekend.
 async function omhullende(buf) {
@@ -293,6 +293,7 @@ function opZin(ev) {
   if (!beurt) return;
   if (ev.soort === 'tool') { add('tool', '· ' + ev.naam); return; }
   if (ev.soort === 'stop_luisteren') { stopNaSpreken = true; return; }
+  if (ev.soort === 'fout') { $('#gehoord').textContent = ev.tekst; $('#gehoord').style.color = '#ffb4a8'; setTimeout(() => { $('#gehoord').style.color = ''; }, 20000); add('tool', ev.tekst); return; }
   if (ev.soort === 'zin') {
     beurt.zinnen.push(ev.tekst);
     if (beurt.regel) beurt.regel.textContent = beurt.zinnen.join(' '); else beurt.regel = add('jonas', ev.tekst);
@@ -408,7 +409,7 @@ Oor.onUiting = async (wav, sec, live) => {
   Oor.ding(false);
   let cmd = tekst.replace(WAKE, ' ').replace(/^[\s,.:!?\-–]+|[\s,.:!?\-–]+$/g, '').replace(/^(h[eéè]+y?)\s*$/i, '');
   if (!cmd) { if (!metNaam) return; gesprekOpen(); zetAntwoord('Ik luister…'); return; }   // alleen "Jonas": tik-klank is al geweest, nu is hij een en al oor
-  if (SLAAP.test(cmd)) { stopPraten(); bezig = false; wachtrij = null; zetLuisteren(false); zetAntwoord('Luisteren staat uit. Tik op de microfoon als ik weer moet luisteren.'); toestand(); return; }
+  if (SLAAP.test(cmd)) { stopPraten(); bezig = false; wachtrij = null; luisterWens(false); zetLuisteren(false); toonUitScherm(); zetAntwoord('Luisteren staat uit. Tik op de microfoon als ik weer moet luisteren.'); toestand(); return; }
   if (STILTE.test(cmd)) { stopPraten(); bezig = false; wachtrij = null; gesprekOpen(); zetAntwoord(''); toestand(); return; }
   if ((cmd.split(/\s+/).length <= 10 && AFSLUITERS.test(cmd)) || KORT_STOP.test(cmd)) {
     // "bedankt, en hoe laat is het?" is geen afsluiting maar een nieuwe vraag: eerst het afsluiterdeel eraf.
@@ -445,11 +446,26 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') { stopPraten
 Oor.onFout = t => { $('#gehoord').textContent = t; };
 if (window.Live) Live.partieel = t => { if (t && !bezig) $('#gehoord').textContent = t + ' …'; };
 
+// Mo's keuze onthouden: de pagina herlaadt zichzelf bij een nieuwe versie, en daarna mag de
+// microfoon niet uit zichzelf weer aangaan. Dat is wat hij "hij zet hem zelf weer aan" noemde.
+function luisterWens(aan) { try { localStorage.setItem('jonas_luisteren', aan ? '1' : '0'); } catch (e) {} }
+function luisterWensAan() { try { return localStorage.getItem('jonas_luisteren') !== '0'; } catch (e) { return true; } }
+function toonUitScherm(tekst) {
+  $('#start').style.display = 'flex';
+  $('#starttxt').textContent = tekst || 'Luisteren staat uit. Tik om Jonas weer te laten luisteren.';
+}
+
+async function haalVastAchterElkaar() {
+  for (const zin of ['Ja, Mo?', 'Graag gedaan, Mo.', 'Even kijken, Mo.', 'Ik ben er nog mee bezig, Mo.']) {
+    try { await haalVast(zin); } catch (e) { break; }
+  }
+}
+
 async function zetLuisteren(aan) {
   listening = aan; $('#mic').classList.toggle('aan', aan);
   if (aan) {
     try { await Oor.start(); $('#start').style.display = 'none'; $('#gehoord').textContent = 'microfoon aan';
-      if (!vast['Ja, Mo?']) { haalVast('Ja, Mo?'); haalVast('Graag gedaan, Mo.'); haalVast('Even kijken, Mo.'); haalVast('Ik ben er nog mee bezig, Mo.'); }
+      if (!vast['Ja, Mo?']) haalVastAchterElkaar();   // niet alle vier tegelijk: de stemdienst staat maar een paar verzoeken tegelijk toe
       if (window.Live) Live.aan = true;   // live meeluisteren; lukt dat niet, dan merkt niemand het en gaat het oude pad gewoon door
       Oor.ding(true);
       try { if (navigator.wakeLock) wl = await navigator.wakeLock.request('screen'); } catch (e) {}
@@ -457,20 +473,25 @@ async function zetLuisteren(aan) {
   } else { Oor.stop(); if (window.Live) Live.aan = false; if (wl) { wl.release(); wl = null; } }
   toestand();
 }
-$('#mic').onclick = () => zetLuisteren(!listening);
-$('#start').onclick = () => { ontgrendel(); $('#start').style.display = 'none'; zetLuisteren(true); };
-// Standaard aan bij het openen; lukt dat niet zonder tik, dan toont de pagina "Tik één keer".
-zetLuisteren(true);
-setTimeout(() => { if (!Oor.actief) { $('#start').style.display = 'flex'; } }, 2500);   // microfoon nog niet echt aan (geen toestemming of tik nodig)
+$('#mic').onclick = () => { luisterWens(!listening); if (listening) { zetLuisteren(false); toonUitScherm(); } else { $('#start').style.display = 'none'; zetLuisteren(true); } };
+$('#start').onclick = () => { ontgrendel(); luisterWens(true); $('#start').style.display = 'none'; zetLuisteren(true); };
+// Aan bij het openen, tenzij Mo hem zelf had uitgezet. Lukt het niet zonder tik, dan toont de pagina "Tik één keer".
+if (luisterWensAan()) {
+  zetLuisteren(true);
+  setTimeout(() => { if (!Oor.actief) { $('#start').style.display = 'flex'; } }, 2500);   // geen toestemming of tik nodig
+} else {
+  toonUitScherm();
+  toestand();
+}
 document.addEventListener('visibilitychange', async () => { if (!document.hidden && listening && navigator.wakeLock && !wl) { try { wl = await navigator.wakeLock.request('screen'); } catch (e) {} } });
 
 async function refresh() {
   try {
     const h = await api('/api/health');
-    if (h.versie && window.PAGINA_VERSIE && h.versie !== window.PAGINA_VERSIE && !bezig && !spreekt && !sttBezig && !Oor.stem && Date.now() > gesprekTot) { location.reload(); return; }
+    if (h.versie && window.PAGINA_VERSIE && h.versie !== window.PAGINA_VERSIE && !bezig && !spreekt && !sttBezig && !Oor.stem && Date.now() > gesprekTot) { location.reload(); return; }   // de luisterkeuze staat in localStorage en overleeft dit
     if (h.stem !== undefined && h.stem !== window.__stem) {   // andere stem gekozen: korte standaardzinnen opnieuw ophalen
       const eerste = window.__stem === undefined; window.__stem = h.stem;
-      if (!eerste) { for (const k of Object.keys(vast)) delete vast[k]; if (listening) { haalVast('Ja, Mo?'); haalVast('Graag gedaan, Mo.'); haalVast('Even kijken, Mo.'); haalVast('Ik ben er nog mee bezig, Mo.'); } }
+      if (!eerste) { for (const k of Object.keys(vast)) delete vast[k]; if (listening) haalVastAchterElkaar(); }
     }
     $('#dot').className = 'dot ' + (h.bridge_online ? 'on' : 'off');
     $('#bridge').textContent = h.bridge_online ? 'Mac verbonden' : 'Mac niet bereikbaar';

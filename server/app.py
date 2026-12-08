@@ -162,6 +162,10 @@ async def leeft():
     return {"ok": True, "versie": versie()}
 
 
+# ElevenLabs staat maar een paar verzoeken tegelijk toe (bij Mo drie). Vroegen we er meer tegelijk,
+# dan kwam er 429 terug en viel er midden in een antwoord een zin weg: dat klonk alsof Jonas afkapte.
+_STEM_SLOT = asyncio.Semaphore(2)
+
 UITROL = Path(os.environ.get("JONAS_UITROL", "/var/lib/jonas/uitrol.json"))
 WORKFLOW = Path(__file__).resolve().parent.parent / ".github" / "workflows" / "jonas-wens.yml"
 
@@ -377,14 +381,19 @@ async def tts(request: Request):
         raise HTTPException(404, "Stem is nog niet ingesteld")
     text = str((await request.json()).get("text", ""))[:700]
     t_tts = time.time()
-    async with httpx.AsyncClient(timeout=30) as http:
-        r = await http.post(
-            f"https://api.elevenlabs.io/v1/text-to-speech/{voice}",
-            headers={"xi-api-key": key, "accept": "audio/mpeg"},
-            json={"text": text, "model_id": model,
-                  "voice_settings": {"stability": 0.6, "similarity_boost": 0.8},
-                  **({"language_code": "nl"} if model in ("eleven_turbo_v2_5", "eleven_flash_v2_5") else {})},
-        )
+    async with _STEM_SLOT:                      # zie _STEM_SLOT: het abonnement staat maar een paar tegelijk toe
+        async with httpx.AsyncClient(timeout=30) as http:
+            for poging in (1, 2, 3):
+                r = await http.post(
+                    f"https://api.elevenlabs.io/v1/text-to-speech/{voice}",
+                    headers={"xi-api-key": key, "accept": "audio/mpeg"},
+                    json={"text": text, "model_id": model,
+                          "voice_settings": {"stability": 0.6, "similarity_boost": 0.8},
+                          **({"language_code": "nl"} if model in ("eleven_turbo_v2_5", "eleven_flash_v2_5") else {})},
+                )
+                if r.status_code != 429 or poging == 3:
+                    break
+                await asyncio.sleep(0.4 * poging)   # te veel tegelijk: heel even wachten en opnieuw
     if r.status_code != 200:
         store.log("tts_fout", {"status": r.status_code, "tekst": r.text[:200]})
         raise HTTPException(502, "De stemdienst gaf een fout")
@@ -687,8 +696,10 @@ async def praat_ws(ws: WebSocket):
                 antwoord = str(e.detail)
                 await zin(antwoord, 1)
             except Exception as e:  # noqa: BLE001
-                antwoord = f"Er ging iets mis: {str(e)[:300]}"
+                antwoord = f"Er ging iets mis: {type(e).__name__}: {str(e)[:400]}"
+                store.log("beurt_fout", antwoord[:500])
                 await zin("Er ging iets mis aan mijn kant.", 1)
+                await emit({"soort": "fout", "tekst": antwoord[:400]})
             store.log("gesprek", {"mo": text[:300], "jonas": antwoord[:300], "via": "praat"})
             store.meet("beurt_server", (time.time() - t0) * 1000, {"tekens": len(antwoord)})
             await emit({"soort": "klaar", "tekst": antwoord})

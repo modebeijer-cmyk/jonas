@@ -352,14 +352,37 @@ class Zinnen:
         await self._stuur(rest)
 
 
-def _argumenten(local, tools):
-    return dict(model=MODEL, max_tokens=2048, system=SYSTEM + nu_tekst() + _lessen_blok(), tools=tools, messages=local)
+def systeem_tekst() -> str:
+    return SYSTEM + nu_tekst() + _lessen_blok()
 
 
-async def _stroom(client, local, tools, on_zin):
+def _argumenten(local, tools, systeem=None):
+    return dict(model=MODEL, max_tokens=2048, system=systeem or systeem_tekst(), tools=tools, messages=local)
+
+
+def _soort(blok) -> str:
+    return getattr(blok, "type", None) or (blok.get("type") if isinstance(blok, dict) else "") or ""
+
+
+def zonder_denkblokken(local: list) -> list:
+    """Denkblokken eruit. Hun handtekening hoort bij een exacte voorgeschiedenis; verandert die, dan
+    weigert het model het hele gesprek. Weghalen mag en is beter dan de beurt laten mislukken."""
+    uit = []
+    for m in local:
+        inhoud = m.get("content")
+        if not isinstance(inhoud, list):
+            uit.append(m)
+            continue
+        blokken = [x for x in inhoud if _soort(x) not in ("thinking", "redacted_thinking")]
+        if blokken:
+            uit.append({**m, "content": blokken})
+    return uit
+
+
+async def _stroom(client, local, tools, on_zin, systeem=None):
     """Stream het antwoord en geef hele zinnen door; zo praat Jonas al terwijl hij nog schrijft."""
     zinnen, t0, eerste = Zinnen(on_zin), time.time(), None
-    async with client.messages.stream(**_argumenten(local, tools)) as stroom:
+    async with client.messages.stream(**_argumenten(local, tools, systeem)) as stroom:
         async for ev in stroom:
             if getattr(ev, "type", "") == "content_block_delta" and getattr(ev.delta, "type", "") == "text_delta":
                 if eerste is None:
@@ -371,24 +394,36 @@ async def _stroom(client, local, tools, on_zin):
     return resp
 
 
-async def _vraag_model(client, local, on_zin=None):
+async def _vraag_model(client, local, on_zin=None, systeem=None, tools=None):
+    """Eén vraag aan het model. `systeem` en `tools` staan voor de hele beurt vast: verandert er iets
+    aan het begin van het gesprek (de tijd in de systeemtekst, een nieuwe les, een weggevallen
+    gereedschap), dan kloppen de handtekeningen van de denkblokken niet meer en weigert het model alles."""
     global _zoek_uit_tot
-    tools = _tools()
-    for poging in (1, 2):
+    tools = _tools() if tools is None else tools
+    systeem = systeem or systeem_tekst()
+    for poging in (1, 2, 3):
         try:
             if on_zin is not None and hasattr(client.messages, "stream"):
                 try:
-                    return await _stroom(client, local, tools, on_zin)
+                    return await _stroom(client, local, tools, on_zin, systeem)
                 except (AttributeError, TypeError, NotImplementedError):
                     pass
-            return await client.messages.create(**_argumenten(local, tools))
+            return await client.messages.create(**_argumenten(local, tools, systeem))
         except Exception as e:  # noqa: BLE001
-            if poging == 1 and ZOEK_TOOL in tools and any(w in str(e).lower() for w in ("web_search", "web search")):
+            tekst = str(e).lower()
+            if poging < 3 and ZOEK_TOOL in tools and any(w in tekst for w in ("web_search", "web search")):
                 _zoek_uit_tot = time.time() + 3600
                 store.wens_toevoegen("Het web doorzoeken (zoekmachine)", "de zoekfunctie van Claude werd geweigerd: " + str(e)[:150],
                                      "webzoeken aanzetten voor deze organisatie in de Anthropic-console")
                 tools = TOOLS
+                local = zonder_denkblokken(local)   # minder gereedschap is ook een andere voorgeschiedenis
                 continue
+            if poging < 3 and "thinking" in tekst and "signature" in tekst:
+                schoon = zonder_denkblokken(local)
+                if schoon != local:
+                    store.log("denkblok_hersteld", str(e)[:200])
+                    local = schoon
+                    continue
             raise
 
 
@@ -435,10 +470,11 @@ async def beurt(client, hub, history: list, user_text: str, emit, creds=lambda: 
     inhoud = ([{"type": "image", "source": {"type": "base64", "media_type": b["type"], "data": b["data"]}} for b in (beelden or [])]
               + [{"type": "text", "text": user_text}]) if beelden else user_text
     local = list(history) + [{"role": "user", "content": inhoud}]
+    systeem, tools = systeem_tekst(), _tools()   # staan vast voor deze hele beurt, zie _vraag_model
     antwoord = "Ik ben na te veel stappen gestopt. Zeg het als ik verder moet."
     t_denk = time.time()
     for _ in range(max_steps):
-        resp = await _vraag_model(client, local, on_zin)
+        resp = await _vraag_model(client, local, on_zin, systeem, tools)
         store.add_usage(MODEL, resp.usage.input_tokens, resp.usage.output_tokens)
         local.append({"role": "assistant", "content": resp.content})
         for blok in resp.content:
