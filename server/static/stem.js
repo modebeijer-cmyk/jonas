@@ -34,6 +34,22 @@
   let buf = null, bufMs = 0, spraakMs = 0, laatsteStem = 0, stemFrames = 0;
   let ruis = 0, echo = 0, bargeMs = 0;
 
+  // Zelflerende stiltetijd: begin je binnen vier seconden na een uiting opnieuw (je werd dus afgekapt),
+  // dan komt er 300 ms bij (max 2 s). Na vijf nette uitingen achter elkaar gaat er weer 150 ms af.
+  const EXTRA_MAX = 2000, EXTRA_STAP = 300, EXTRA_AF = 150, AFKAP_VENSTER_MS = 4000, NET_NODIG = 5;
+  let laatsteEind = 0, netAchtereen = 0;
+  Oor.extraMs = 0;
+  try { Oor.extraMs = Math.max(0, Math.min(EXTRA_MAX, parseInt(localStorage.getItem('jonas_stil_extra') || '0', 10) || 0)); } catch (e) {}
+  function bewaarExtra() { try { localStorage.setItem('jonas_stil_extra', String(Oor.extraMs)); } catch (e) {} }
+  function leerAfkap(doorBarge) {
+    if (doorBarge || !laatsteEind) return;
+    if (performance.now() - laatsteEind < AFKAP_VENSTER_MS) {
+      Oor.extraMs = Math.min(EXTRA_MAX, Oor.extraMs + EXTRA_STAP); netAchtereen = 0; bewaarExtra();
+    } else if (Oor.extraMs > 0 && ++netAchtereen >= NET_NODIG) {
+      Oor.extraMs = Math.max(0, Oor.extraMs - EXTRA_AF); netAchtereen = 0; bewaarExtra();
+    }
+  }
+
   function drempel() { return Math.max(CFG.DREMPEL_MIN, ruis * CFG.DREMPEL_FACTOR); }
 
   function frame(e) {
@@ -54,7 +70,7 @@
       if (bargeMs >= CFG.BARGE_MS) {
         bargeMs = 0; echo = 0;
         Oor.spreekt = false;                           // de aanroeper stopt het afspelen
-        begin(kopie, ms);
+        begin(kopie, ms, true);
         Oor.onBarge && Oor.onBarge();
       } else ringAdd(kopie, ms);
       return;
@@ -77,7 +93,7 @@
     if (window.Live && Live.aan) Live.stuur(kopie, ctx.sampleRate);   // live meesturen: de tekst is er dan vrijwel direct
     if (rms > thr * 0.7) { laatsteStem = nu; if (rms > thr) spraakMs += ms; }   // lage drempel om te blijven opnemen: zachte woordeinden
     Oor.stem = rms > thr; Oor.level = Oor.stem ? Math.min(1, (rms - thr * 0.6) / 0.1) : 0;
-    const stilte = nu - laatsteStem, grens = Oor.gesprek ? CFG.STIL_GESPREK_MS : CFG.STIL_WACHT_MS;
+    const stilte = nu - laatsteStem, grens = (Oor.gesprek ? CFG.STIL_GESPREK_MS : CFG.STIL_WACHT_MS) + Oor.extraMs;
     if (stilte > grens || bufMs > CFG.MAX_UITING_MS) eind();
   }
 
@@ -85,7 +101,8 @@
     ring.push({d, ms}); ringMs += ms;
     while (ringMs > CFG.PREROLL_MS && ring.length > 1) ringMs -= ring.shift().ms;
   }
-  function begin(extra, extraMs) {
+  function begin(extra, extraMs, doorBarge) {
+    leerAfkap(doorBarge);
     buf = ring.map(r => r.d); bufMs = ringMs; ring = []; ringMs = 0;
     if (extra) { buf.push(extra); bufMs += extraMs; }
     spraakMs = extraMs; laatsteStem = performance.now(); stemFrames = 0;
@@ -95,6 +112,7 @@
     const delen = buf, lengte = bufMs, spraak = spraakMs; buf = null; bufMs = 0; spraakMs = 0; stemFrames = 0; Oor.stem = false; Oor.level = 0;
     const live = (window.Live && Live.aan) ? Live.eind() : null;
     if (spraak < CFG.MIN_SPRAAK_MS) return;
+    laatsteEind = performance.now();
     const wav = naarWav(delen, ctx.sampleRate);
     Oor.onUiting && Oor.onUiting(wav, lengte / 1000, live);
   }
