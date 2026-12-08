@@ -325,7 +325,24 @@ async def todo(request: Request):
 @app.get("/api/wensenlijst")
 async def wensenlijst(request: Request):
     need_user(request)
-    return {"markdown": store.wensen_markdown(), "aantal": len(store.wensen())}
+    w = store.wensen()
+    return {"markdown": store.wensen_markdown(), "aantal": sum(1 for x in w if x["status"] == "open"), "wensen": w}
+
+
+@app.post("/api/wensen/{nr}/naar-claude")
+async def wens_naar_claude(nr: int, request: Request):
+    """Mo zegt ja: de wens gaat als issue naar Claude, die er een voorstel van maakt."""
+    need_user(request)
+    uit = await brain._wens_naar_claude(nr)
+    if uit.get("fout"):
+        raise HTTPException(409, uit["fout"])
+    return uit
+
+
+@app.post("/api/wensen/{nr}/afwijzen")
+async def wens_afwijzen(nr: int, request: Request):
+    need_user(request)
+    return store.wens_status(nr, "afgewezen")
 
 
 @app.get("/api/settings")

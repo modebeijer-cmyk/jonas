@@ -169,8 +169,8 @@ def test_wensenlijst_en_lessen(tmp_path, monkeypatch):
     assert store.lessen_tekst() == ""
 
 
-def test_wens_wordt_issue_en_meldt_ontbrekend_recht(tmp_path, monkeypatch):
-    """kan_nog_niet zet de wens ook als issue op GitHub; lukt dat niet, dan zegt hij waarom."""
+def test_wens_gaat_pas_na_toestemming_naar_claude(tmp_path, monkeypatch):
+    """kan_nog_niet zet hem op de lijst; pas wens_naar_claude maakt er een issue van."""
     import asyncio
     monkeypatch.setenv("JONAS_DB", str(tmp_path / "j.db"))
     for m in ("store", "zelf", "brain"):
@@ -181,11 +181,17 @@ def test_wens_wordt_issue_en_meldt_ontbrekend_recht(tmp_path, monkeypatch):
     gemaakt = []
     monkeypatch.setattr(zelf, "maak_issue", lambda t, b, labels=None: (gemaakt.append((t, b)) or {"nummer": 7, "link": "https://x/7"}))
     r = asyncio.run(brain.run_local("kan_nog_niet", {"wens": "Lampen dimmen", "reden": "geen koppeling", "nodig": "Home Assistant"}, lambda: ("", "")))
-    assert r["naar_github"] == "https://x/7"
+    nr = r["wens_nr"]
+    assert gemaakt == [] and store.wens(nr)["status"] == "open"       # nog niets verstuurd zonder Mo's ja
+
+    uit = asyncio.run(brain.run_local("wens_naar_claude", {"nr": nr}, lambda: ("", "")))
+    assert uit["verstuurd"] and uit["link"] == "https://x/7"
     assert gemaakt[0][0] == "Jonas kan nog niet: Lampen dimmen" and "@claude" in gemaakt[0][1]
-    assert store.wensen()[0]["wens"] == "Lampen dimmen"
+    assert store.wens(nr)["status"] == "verstuurd" and store.wens(nr)["issue"] == 7
+    assert asyncio.run(brain.run_local("wens_naar_claude", {"nr": nr}, lambda: ("", "")))["al_verstuurd"]
+    assert len(gemaakt) == 1                                          # geen tweede issue voor dezelfde wens
+
     monkeypatch.setattr(zelf, "maak_issue", lambda t, b, labels=None: {"fout": "het GitHub-token mag geen issues aanmaken"})
-    r = asyncio.run(brain.run_local("kan_nog_niet", {"wens": "Iets anders", "reden": "x", "nodig": "y"}, lambda: ("", "")))
-    assert "issues aanmaken" in r["github_lukte_niet"]
-    r = asyncio.run(brain.run_local("kan_nog_niet", {"wens": "Iets anders", "reden": "x", "nodig": "y"}, lambda: ("", "")))
-    assert r["al_op_de_lijst"] and "github_lukte_niet" not in r
+    nr2 = asyncio.run(brain.run_local("kan_nog_niet", {"wens": "Iets anders", "reden": "x", "nodig": "y"}, lambda: ("", "")))["wens_nr"]
+    assert "issues aanmaken" in asyncio.run(brain.run_local("wens_naar_claude", {"nr": nr2}, lambda: ("", "")))["fout"]
+    assert "bestaat niet" in asyncio.run(brain.run_local("wens_naar_claude", {"nr": 999}, lambda: ("", "")))["fout"]

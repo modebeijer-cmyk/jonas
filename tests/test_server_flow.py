@@ -337,3 +337,28 @@ def test_todo_lijst_noemt_elk_punt_met_staat(srv, monkeypatch):
     assert woonplaats["staat"] == "open" and woonplaats["doel"] == "#k7"
     srv.write_secrets({"THUIS_PLAATS": "Hoofddorp"})
     assert c.get("/api/todo").json()["punten"][0]["staat"] == "klaar"
+
+
+def test_wens_knop_stuurt_naar_claude_en_toont_de_link(srv, monkeypatch):
+    import brain
+    import store
+    c = TestClient(srv.app)
+    nr = store.wens_toevoegen("Lampen dimmen", "geen koppeling", "Home Assistant")["wens_nr"]
+    assert c.get("/api/wensenlijst").json()["wensen"][0]["status"] == "open"
+
+    async def nep(n):
+        store.wens_issue(n, 12, "https://github.com/x/jonas/issues/12")
+        return {"verstuurd": True, "link": "https://github.com/x/jonas/issues/12"}
+    monkeypatch.setattr(brain, "_wens_naar_claude", nep)
+    assert c.post(f"/api/wensen/{nr}/naar-claude").json()["verstuurd"]
+    w = c.get("/api/wensenlijst").json()
+    assert w["wensen"][0]["status"] == "verstuurd" and w["aantal"] == 0
+
+    async def stuk(n):
+        return {"fout": "het GitHub-token mag geen issues aanmaken"}
+    monkeypatch.setattr(brain, "_wens_naar_claude", stuk)
+    nr2 = store.wens_toevoegen("Iets anders", "x", "y")["wens_nr"]
+    r = c.post(f"/api/wensen/{nr2}/naar-claude")
+    assert r.status_code == 409 and "issues aanmaken" in r.json()["detail"]
+    c.post(f"/api/wensen/{nr2}/afwijzen")
+    assert [x["wens"] for x in c.get("/api/wensenlijst").json()["wensen"]] == ["Lampen dimmen"]

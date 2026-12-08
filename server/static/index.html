@@ -104,8 +104,8 @@
     <h2>Taken</h2><div id="takenlijst" class="card"><small>geen lopende taken</small></div>
     <h2>Tijden en kosten</h2><div id="tijden" class="card"><small>laden…</small></div>
     <h2>Wensenlijst</h2>
-    <div class="card"><small id="wensinfo">laden…</small>
-      <p><button type="button" onclick="kopieerWensen()">Kopieer voor Claude</button></p></div>
+    <div class="card"><small id="wensinfo">laden…</small><div id="wenslijst"></div>
+      <p><button type="button" onclick="kopieerWensen()">Kopieer alles voor Claude</button></p></div>
     <h2>Instellingen</h2>
     <details id="sleutelvak"><summary>Sleutels en bridge</summary>
       <div id="sleutels"></div>
@@ -517,7 +517,28 @@ function bGa() { bPost({soort: 'ga', url: $('#burl').value.trim()}); }
 function bVul() { const g = $('#bgeb').value, w = $('#bww').value; $('#bww').value = ''; bPost({soort: 'vul', gebruiker: g, wachtwoord: w, enter: true}); }
 function bTyp(enter) { const t = $('#btekst').value; $('#btekst').value = ''; bPost({soort: 'typ', tekst: t, enter}); }
 function bToets(k) { bPost({soort: 'toets', toets: k}); }
-async function wensen() { try { const w = await api('/api/wensenlijst'); window.__wensen = w.markdown; $('#wensinfo').textContent = w.aantal ? w.aantal + ' dingen die ik nog niet kan' : 'Niets openstaand'; } catch (e) {} }
+async function wensen() {
+  try {
+    const w = await api('/api/wensenlijst');
+    window.__wensen = w.markdown;
+    const lijst = w.wensen || [];
+    $('#wensinfo').textContent = w.aantal ? w.aantal + ' dingen die ik nog niet kan' : (lijst.length ? 'Alles is naar Claude gestuurd' : 'Niets openstaand');
+    $('#wenslijst').innerHTML = lijst.map(x => {
+      const uit = x.status === 'verstuurd'
+        ? `<small style="color:#8fd694">✓ naar Claude gestuurd${x.link ? ` · <a href="${x.link}" target="_blank" rel="noopener">bekijk</a>` : ''}</small>`
+        : `<button type="button" onclick="wensVersturen(${x.id})">Laat Claude dit bouwen</button> <button type="button" onclick="wensAfwijzen(${x.id})">Niet nodig</button>`;
+      return `<div style="padding:7px 0;border-top:1px solid var(--line)"><b>${x.wens}</b><br>
+        <small style="color:var(--dim)">${x.reden}</small><br><small>Nodig: ${x.nodig}</small><br>${uit}</div>`;
+    }).join('');
+  } catch (e) {}
+}
+async function wensVersturen(nr) {
+  $('#wensinfo').textContent = 'bezig met versturen…';
+  try { await api('/api/wensen/' + nr + '/naar-claude', {method: 'POST'}); $('#wensinfo').textContent = 'Naar Claude gestuurd. Je krijgt een voorstel dat je nog moet goedkeuren.'; }
+  catch (e) { $('#wensinfo').textContent = 'Versturen lukte niet: ' + (e.message || e); }
+  wensen();
+}
+async function wensAfwijzen(nr) { try { await api('/api/wensen/' + nr + '/afwijzen', {method: 'POST'}); } catch (e) {} wensen(); }
 async function kopieerWensen() { await wensen(); try { await navigator.clipboard.writeText(window.__wensen || ''); $('#wensinfo').textContent = 'Gekopieerd. Plak het in de chat met Claude.'; } catch (e) { $('#wensinfo').textContent = 'Kopiëren lukte niet; selecteer de tekst: ' + (window.__wensen || '').slice(0, 200); } }
 async function todoLijst() {
   try {

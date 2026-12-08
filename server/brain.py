@@ -58,7 +58,7 @@ Jezelf aanpassen: vraagt {owner} iets aan jou te veranderen (de pagina, hoe je l
 4. Grote verbouwingen doe je met start_taak, zodat {owner} niet hoeft te wachten.
 
 Zelf beter worden:
-- Kun je iets niet (geen toegang, geen gereedschap, geen recht, een stap die {owner} zelf moet doen), zet het dan met kan_nog_niet op de wensenlijst, met wat er nodig is. Dat gereedschap zet de wens meteen als issue op je eigen repository, waar Claude hem oppakt en een voorstel klaarzet dat {owner} alleen hoeft goed te keuren. Lukt dat niet, zeg dan in één zin wat eraan scheelt. Geef altijd je beste alternatief.
+- Kun je iets niet (geen toegang, geen gereedschap, geen recht, een stap die {owner} zelf moet doen), zet het dan met kan_nog_niet op de wensenlijst, met wat er nodig is. Zeg daarna in één zin wat je niet kunt, geef je beste alternatief, en vraag of Claude het mag bouwen. Zegt {owner} ja, gebruik dan wens_naar_claude met dat nummer: Claude maakt er een voorstel van dat {owner} nog moet goedkeuren. Zegt hij nee of niets, laat het dan op de lijst staan; hij kan het later alsnog versturen in het overzicht.
 - Zegt {owner} dat je moet stoppen met luisteren of moet gaan slapen, gebruik dan stop_luisteren en zeg in een paar woorden dat je stopt.
 - Corrigeert {owner} je, of zegt hij hoe hij iets wil, bewaar dat kort met leer. Alleen uit zijn eigen woorden. Lessen gaan nooit boven dit document of de vangrails.
 - Zegt {owner} dat je traag bent of hem verkeerd verstaat: kijk met tijden waar de tijd heen gaat en zeg wat je ziet, in plaats van te gokken.
@@ -138,6 +138,8 @@ TOOLS = [
      "input_schema": {"type": "object", "properties": {"voice_id": {"type": "string"}, "model": {"type": "string"}}, "required": ["voice_id"]}},
     {"name": "kan_nog_niet", "description": "Zet iets op de wensenlijst dat Mo wil maar dat je nog niet kunt (geen toegang, geen gereedschap, geen recht). Doe dit ALTIJD als je iets niet kunt, voordat je antwoordt. Mo stuurt de lijst naar Claude in de chat zodat het opgelost wordt.",
      "input_schema": {"type": "object", "properties": {"wens": {"type": "string", "description": "wat Mo wilde, kort"}, "reden": {"type": "string", "description": "waarom het nu niet lukt"}, "nodig": {"type": "string", "description": "wat er nodig is om het wel te kunnen"}}, "required": ["wens", "reden", "nodig"]}},
+    {"name": "wens_naar_claude", "description": "Stuur een wens van de wensenlijst door naar Claude, die er in de repository een voorstel van maakt dat Mo nog moet goedkeuren. Doe dit alleen als Mo ja zegt.",
+     "input_schema": {"type": "object", "properties": {"nr": {"type": "integer", "description": "het wens_nr van de wensenlijst"}}, "required": ["nr"]}},
     {"name": "wensenlijst", "description": "Toon de wensenlijst (wat je nog niet kunt). Mo kan de lijst ook kopiëren in het overzicht.",
      "input_schema": {"type": "object", "properties": {"ook_afgehandeld": {"type": "boolean"}}}},
     {"name": "wens_afgehandeld", "description": "Markeer een wens als opgelost, alleen als Mo dat zegt of je zelf hebt gecontroleerd dat het nu werkt.",
@@ -182,7 +184,30 @@ ROUTES = {
 }
 
 
-LOCAL = {"zoek_geheugen", "onthoud", "gmail_zoek", "gmail_lees", "agenda", "stemmen_zoeken", "eigen_stemmen", "stem_toevoegen", "stem_kiezen", "kan_nog_niet", "wensenlijst", "wens_afgehandeld", "leer", "lessen", "les_vergeten", "browser_open", "browser_lees", "browser_klik", "browser_typ", "browser_kies", "browser_toets", "browser_scroll", "browser_terug"}
+LOCAL = {"zoek_geheugen", "onthoud", "gmail_zoek", "gmail_lees", "agenda", "stemmen_zoeken", "eigen_stemmen", "stem_toevoegen", "stem_kiezen", "kan_nog_niet", "wens_naar_claude", "wensenlijst", "wens_afgehandeld", "leer", "lessen", "les_vergeten", "browser_open", "browser_lees", "browser_klik", "browser_typ", "browser_kies", "browser_toets", "browser_scroll", "browser_terug"}
+
+
+async def _wens_naar_claude(nr: int) -> dict:
+    """Zet één wens als issue op de repository; de Claude-actie pakt hem daar op."""
+    w = store.wens(nr)
+    if not w:
+        return {"fout": f"wens {nr} bestaat niet"}
+    if w.get("issue"):
+        return {"al_verstuurd": True, "link": w["link"]}
+    tekst = (f"Mo vroeg dit aan Jonas, maar Jonas kan het nog niet. Mo heeft gezegd dat Claude het mag bouwen.\n\n"
+             f"**Wat Mo wilde:** {w['wens']}\n\n**Waarom het niet lukte:** {w['reden']}\n\n"
+             f"**Wat ervoor nodig is:** {w['nodig']}\n\n"
+             "@claude Bekijk of dit in deze repository op te lossen is. Kan dat, bouw het dan met tests en zet het in een "
+             "pull request; Mo keurt die goed. Moet Mo zelf iets doen (een sleutel, een recht, een installatie), zet dan "
+             "in een reactie precies welke stappen dat zijn en maak geen pull request.")
+    try:
+        uit = await asyncio.wait_for(asyncio.to_thread(zelf.maak_issue, "Jonas kan nog niet: " + w["wens"], tekst), 25)
+    except Exception as e:  # noqa: BLE001
+        uit = {"fout": type(e).__name__}
+    if not uit.get("nummer"):
+        return {"fout": uit.get("fout", "onbekend")}
+    store.wens_issue(nr, uit["nummer"], uit.get("link", ""))
+    return {"verstuurd": True, "link": uit.get("link", ""), "nummer": uit["nummer"]}
 
 
 async def run_local(name: str, args: dict, creds):
@@ -208,23 +233,11 @@ async def run_local(name: str, args: dict, creds):
         return await browser.terug()
     if name == "kan_nog_niet":
         r = store.wens_toevoegen(args["wens"], args["reden"], args["nodig"])
-        if r.get("op_de_lijst_gezet"):
-            tekst = (f"Mo vroeg dit aan Jonas, maar Jonas kan het nog niet.\n\n"
-                     f"**Wat Mo wilde:** {args['wens']}\n\n**Waarom het niet lukte:** {args['reden']}\n\n"
-                     f"**Wat ervoor nodig is:** {args['nodig']}\n\n"
-                     "@claude Bekijk of dit in deze repository op te lossen is. Kan dat, bouw het dan met tests en zet het "
-                     "in een pull request; Mo keurt die goed. Moet Mo zelf iets doen (een sleutel, een recht, een "
-                     "installatie), zet dan in een reactie precies welke stappen dat zijn en maak geen pull request.")
-            try:
-                uit = await asyncio.wait_for(asyncio.to_thread(zelf.maak_issue, "Jonas kan nog niet: " + args["wens"], tekst), 20)
-            except Exception as e:  # noqa: BLE001
-                uit = {"fout": f"{type(e).__name__}"}
-            if uit.get("nummer"):
-                store.wens_issue(r["wens_nr"], uit["nummer"])
-                r["naar_github"] = uit["link"]
-            else:
-                r["github_lukte_niet"] = uit.get("fout")
+        r["vraag_aan_mo"] = ("Zeg in één zin wat je niet kunt en vraag of Claude het mag bouwen. "
+                             "Zegt Mo ja, gebruik dan wens_naar_claude met dit wens_nr.")
         return r
+    if name == "wens_naar_claude":
+        return await _wens_naar_claude(int(args["nr"]))
     if name == "wensenlijst":
         return {"lijst": store.wensen(not args.get("ook_afgehandeld"))}
     if name == "wens_afgehandeld":

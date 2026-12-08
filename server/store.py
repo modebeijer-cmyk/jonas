@@ -18,6 +18,8 @@ def _conn():
     c.execute("CREATE TABLE IF NOT EXISTS wensen (id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, wens TEXT, reden TEXT, nodig TEXT, aantal INT DEFAULT 1, status TEXT DEFAULT 'open')")
     if "issue" not in [r[1] for r in c.execute("PRAGMA table_info(wensen)").fetchall()]:
         c.execute("ALTER TABLE wensen ADD COLUMN issue INT DEFAULT 0")
+    if "link" not in [r[1] for r in c.execute("PRAGMA table_info(wensen)").fetchall()]:
+        c.execute("ALTER TABLE wensen ADD COLUMN link TEXT DEFAULT ''")
     return c
 
 
@@ -86,9 +88,17 @@ def wens_toevoegen(wens: str, reden: str, nodig: str) -> dict:
     return {"wens_nr": cur.lastrowid, "op_de_lijst_gezet": True}
 
 
-def wens_issue(nr: int, nummer: int) -> None:
+def wens_issue(nr: int, nummer: int, link: str = "") -> None:
+    """De wens staat nu als issue bij Claude; hij blijft open tot hij echt opgelost is."""
     with _conn() as c:
-        c.execute("UPDATE wensen SET issue=? WHERE id=?", (int(nummer), int(nr)))
+        c.execute("UPDATE wensen SET issue=?, link=?, status='verstuurd' WHERE id=?", (int(nummer), link[:300], int(nr)))
+
+
+def wens(nr: int) -> dict | None:
+    for w in wensen(alleen_open=False):
+        if w["id"] == int(nr):
+            return w
+    return None
 
 
 def wens_status(nr: int, status: str) -> dict:
@@ -110,9 +120,11 @@ def wens_sluit(trefwoorden: tuple, reden: str = "") -> int:
 
 def wensen(alleen_open: bool = True) -> list:
     with _conn() as c:
-        q = "SELECT id, ts, wens, reden, nodig, aantal, status FROM wensen" + (" WHERE status='open'" if alleen_open else "") + " ORDER BY aantal DESC, id"
+        q = ("SELECT id, ts, wens, reden, nodig, aantal, status, issue, link FROM wensen"
+             + (" WHERE status IN ('open','verstuurd')" if alleen_open else "") + " ORDER BY aantal DESC, id")
         rows = c.execute(q).fetchall()
-    return [{"id": r[0], "datum": time.strftime("%d-%m-%Y", time.localtime(r[1])), "wens": r[2], "reden": r[3], "nodig": r[4], "aantal": r[5], "status": r[6]} for r in rows]
+    return [{"id": r[0], "datum": time.strftime("%d-%m-%Y", time.localtime(r[1])), "wens": r[2], "reden": r[3], "nodig": r[4],
+             "aantal": r[5], "status": r[6], "issue": r[7], "link": r[8] or ""} for r in rows]
 
 
 def wensen_markdown() -> str:
@@ -121,7 +133,8 @@ def wensen_markdown() -> str:
         return "Jonas: wensenlijst is leeg."
     uit = ["# Jonas: wensenlijst (dit kan hij nog niet)", "", "Graag oplossen. Per punt: wat Mo wilde, waarom het niet lukte, wat er nodig is.", ""]
     for x in w:
-        uit.append(f"{x['id']}. **{x['wens']}** (gevraagd {x['aantal']}x, laatst {x['datum']})")
+        extra = f" — al naar Claude gestuurd: {x['link']}" if x["status"] == "verstuurd" else ""
+        uit.append(f"{x['id']}. **{x['wens']}** (gevraagd {x['aantal']}x, laatst {x['datum']}){extra}")
         uit.append(f"   - Waarom niet: {x['reden']}")
         uit.append(f"   - Nodig: {x['nodig']}")
     return "\n".join(uit)
